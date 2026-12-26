@@ -44,8 +44,12 @@ test("รับเรื่อง ส่งแล้ว และประวั
   ]);
   expect(order.events[2]!.detail).toEqual({ from: 4000, to: 6000 });
   expect(await getCustomerOrder(staff.shopId, o.id, o.token)).toMatchObject({ status: "shipped", shippingSatang: 6000 });
-  for (const act of [confirmOrder(staff, { id: o.id, version: 4, shippingSatang: 0 }), cancelOrder(staff, { id: o.id, version: 4, reason: "x" }), shipOrder(staff, { id: o.id, version: 4 })]) {
-    await expect(act).rejects.toMatchObject({ code: "BAD_STATUS" });
+  for (const act of [
+    () => confirmOrder(staff, { id: o.id, version: 4, shippingSatang: 0 }),
+    () => cancelOrder(staff, { id: o.id, version: 4, reason: "x" }),
+    () => shipOrder(staff, { id: o.id, version: 4 }),
+  ]) {
+    await expect(act()).rejects.toMatchObject({ code: "BAD_STATUS" });
   }
 });
 

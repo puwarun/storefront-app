@@ -27,8 +27,9 @@ type Ref = { id: string; version: number };
 
 const PAGE_SIZE = 30;
 const notFound = () => new UserError("NOT_FOUND", "ไม่พบออเดอร์นี้");
+// Table names are spelled out: Drizzle drops them in single-table queries, and "id" would then mean n.id.
 const alertFailed = sql<boolean>`exists (
-  select 1 from ${notifications} n where n.shop_id = ${orders.shopId} and n.order_id = ${orders.id} and n.status = 'failed')`;
+  select 1 from ${notifications} n where n.shop_id = "orders"."shop_id" and n.order_id = "orders"."id" and n.status = 'failed')`;
 
 export async function listOrders(
   shopId: string,

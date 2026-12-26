@@ -35,10 +35,10 @@ const noVariant = () => new UserError("NO_VARIANT", "สินค้าต้อ
 const containing = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
 const active = isNull(variants.retiredAt);
 
-/** The first photo, as a scalar subquery on the current product. */
+/** The first photo, as a scalar subquery on the current product. Table names are spelled out because Drizzle can drop them. */
 export const coverImage = sql<string | null>`(
   select i.file from ${productImages} i
-  where i.shop_id = ${products.shopId} and i.product_id = ${products.id} order by i.position limit 1)`;
+  where i.shop_id = "products"."shop_id" and i.product_id = "products"."id" order by i.position limit 1)`;
 
 // ---------- What customers see: published products, active variants ----------
 
