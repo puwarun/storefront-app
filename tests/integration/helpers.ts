@@ -7,7 +7,7 @@ export async function resetDb(): Promise<void> {
     const { rows } = await tx.execute<{ db: string; deletes: string | null }>(
       sql`select current_database() as db, string_agg(format('delete from %I', tablename), '; ') as deletes from pg_tables where schemaname = 'public'`,
     );
-    if (!["storefront_test", "storefront_e2e", "storefront_e2e2"].includes(rows[0]!.db)) throw new Error(`refusing to empty ${rows[0]!.db}`);
+    if (!["storefront_test", "storefront_e2e"].includes(rows[0]!.db)) throw new Error(`refusing to empty ${rows[0]!.db}`);
     // Deleting a few rows is far quicker than truncating, which syncs every table's files to disk.
     await tx.execute(sql`set local session_replication_role = replica`);
     if (rows[0]!.deletes) await tx.execute(sql.raw(rows[0]!.deletes));
