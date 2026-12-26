@@ -5,7 +5,7 @@ import { resetDb, seedProduct, seedShop } from "./helpers";
 
 beforeEach(resetDb);
 
-const constraint = (name: string) => expect.objectContaining({ cause: expect.objectContaining({ constraint: name }) });
+const constraint = (name: string) => expect.objectContaining({ constraint: name });
 
 test("แบบสินค้าของร้าน A ชี้ไปสินค้าของร้าน B ไม่ได้", async () => {
   const a = await seedShop("a");

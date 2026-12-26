@@ -1,5 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { DbError } from "@/lib/errors";
 import * as schema from "./schema";
 
 function createDb(url: string) {
@@ -22,7 +23,19 @@ export async function withTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     if (!url) throw new Error("DATABASE_URL is not set");
     cache.storefrontDb = createDb(url);
   }
-  return cache.storefrontDb.db.transaction(fn);
+  try {
+    return await cache.storefrontDb.db.transaction(fn);
+  } catch (error) {
+    throw withoutValues(error);
+  }
+}
+
+/** Drizzle and pg put the row's values in their messages, and messages end up in logs. */
+function withoutValues(error: unknown): unknown {
+  const e = error as { cause?: unknown; query?: string } | null;
+  const pg = (e?.cause ?? error) as { code?: unknown; constraint?: string } | null;
+  if (e?.query === undefined && !(pg && "severity" in Object(pg))) return error;
+  return new DbError(String(pg?.code ?? "unknown"), pg?.constraint, e?.query);
 }
 
 export async function closeDb(): Promise<void> {
