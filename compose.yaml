@@ -1,0 +1,24 @@
+name: ${COMPOSE_PROJECT_NAME:-storefront}
+
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: storefront
+      POSTGRES_DB: storefront
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm init-env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-55434}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/db-init.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      # TCP, because the image's init phase listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "storefront", "-d", "storefront_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:
