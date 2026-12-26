@@ -4,11 +4,13 @@ import { products, shops, users, variants } from "@/db/schema";
 
 export async function resetDb(): Promise<void> {
   await withTx(async (tx) => {
-    const { rows } = await tx.execute<{ db: string; tables: string | null }>(
-      sql`select current_database() as db, string_agg(format('%I', tablename), ', ') as tables from pg_tables where schemaname = 'public'`,
+    const { rows } = await tx.execute<{ db: string; deletes: string | null }>(
+      sql`select current_database() as db, string_agg(format('delete from %I', tablename), '; ') as deletes from pg_tables where schemaname = 'public'`,
     );
-    if (rows[0]?.db !== "storefront_test") throw new Error(`refusing to truncate ${rows[0]?.db}`);
-    if (rows[0].tables) await tx.execute(sql.raw(`truncate ${rows[0].tables} cascade`));
+    if (!["storefront_test", "storefront_e2e", "storefront_e2e2"].includes(rows[0]!.db)) throw new Error(`refusing to empty ${rows[0]!.db}`);
+    // Deleting a few rows is far quicker than truncating, which syncs every table's files to disk.
+    await tx.execute(sql`set local session_replication_role = replica`);
+    if (rows[0]!.deletes) await tx.execute(sql.raw(rows[0]!.deletes));
   });
 }
 
