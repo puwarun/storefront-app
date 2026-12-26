@@ -9,6 +9,9 @@ import { loadItems, sumItems } from "./orders";
 
 const MINUTE = 60_000;
 const RETRY_AFTER = [1, 5, 30, 120];
+const MAX_ATTEMPTS = RETRY_AFTER.length + 1;
+/** Longer than the mailer's own time limits. */
+const LEASE = 5 * MINUTE;
 const TOO_OLD = 24 * 60 * MINUTE;
 const BATCH = 50;
 
@@ -29,35 +32,47 @@ function reason(error: unknown): string {
   return [e?.code, e?.responseCode].filter((x) => typeof x === "string" || typeof x === "number").join(" ") || "UNKNOWN";
 }
 
-/** Handles one alert while its row is locked, so two senders never take the same one. */
-async function sendNext(send: Send, now: Date): Promise<"sent" | "failed" | "expired" | "none"> {
+/**
+ * Takes one alert by moving its next attempt into the future, in a transaction of its own. The mail
+ * server is only contacted afterwards: a slow one must never hold database connections that customers
+ * need. If this process dies while sending, the alert becomes due again when the lease runs out.
+ */
+async function claim(now: Date): Promise<{ id: string; attempts: number; mail: Mail } | "expired" | null> {
   return withTx(async (tx) => {
     const [job] = await tx.select().from(notifications)
       .where(and(eq(notifications.status, "pending"), lte(notifications.nextAttemptAt, now)))
       .orderBy(asc(notifications.nextAttemptAt)).limit(1).for("update", { skipLocked: true });
-    if (!job) return "none";
+    if (!job) return null;
     const update = (set: Partial<Job>) => tx.update(notifications).set(set).where(eq(notifications.id, job.id));
     // Email may be switched on long after these orders were handled.
-    if (now.getTime() - job.nextAttemptAt.getTime() > TOO_OLD) {
-      await update({ status: "failed", lastError: "EXPIRED" });
+    const expired = now.getTime() - job.nextAttemptAt.getTime() > TOO_OLD;
+    if (expired || job.attempts >= MAX_ATTEMPTS) {
+      await update({ status: "failed", lastError: expired ? "EXPIRED" : "INTERRUPTED" });
       return "expired";
     }
-    const mail = await compose(tx, job);
     const attempts = job.attempts + 1;
-    try {
-      await send(mail);
-    } catch (error) {
-      const wait = RETRY_AFTER[attempts - 1];
-      await update({
-        attempts,
-        lastError: reason(error),
-        ...(wait === undefined ? { status: "failed" } : { nextAttemptAt: new Date(now.getTime() + wait * MINUTE) }),
-      });
-      return "failed";
-    }
-    await update({ attempts, status: "sent", lastError: null });
-    return "sent";
+    await update({ attempts, nextAttemptAt: new Date(now.getTime() + LEASE) });
+    return { id: job.id, attempts, mail: await compose(tx, job) };
   });
+}
+
+/** Matching on `attempts` ignores a late answer when someone else has taken the alert since. */
+const finish = (job: { id: string; attempts: number }, set: Partial<Job>) =>
+  withTx((tx) => tx.update(notifications).set(set).where(and(eq(notifications.id, job.id), eq(notifications.attempts, job.attempts))));
+
+async function sendNext(send: Send, now: Date): Promise<"sent" | "failed" | "expired" | "none"> {
+  const job = await claim(now);
+  if (!job) return "none";
+  if (job === "expired") return "expired";
+  try {
+    await send(job.mail);
+  } catch (error) {
+    const wait = RETRY_AFTER[job.attempts - 1];
+    await finish(job, { lastError: reason(error), ...(wait === undefined ? { status: "failed" } : { nextAttemptAt: new Date(now.getTime() + wait * MINUTE) }) });
+    return "failed";
+  }
+  await finish(job, { status: "sent", lastError: null });
+  return "sent";
 }
 
 export async function sendDue(send: Send, now = new Date()): Promise<{ sent: number; failed: number }> {
@@ -70,15 +85,26 @@ export async function sendDue(send: Send, now = new Date()): Promise<{ sent: num
   return result;
 }
 
-/** Safe to call from anywhere: does nothing without email settings and never throws. */
+let running = false;
+let again = false;
+
+/** Safe to call from anywhere: does nothing without email settings, never throws, and runs one at a time. */
 export async function sendAlerts(): Promise<void> {
   const send = mailerFromEnv();
   if (!send) return;
+  again = true;
+  if (running) return;
+  running = true;
   try {
-    const { failed } = await sendDue(send);
-    if (failed > 0) console.error(`email alerts: ${failed} failed, will retry`);
+    while (again) {
+      again = false;
+      const { failed } = await sendDue(send);
+      if (failed > 0) console.error(`email alerts: ${failed} failed, will retry`);
+    }
   } catch (error) {
     console.error("email alerts:", error);
+  } finally {
+    running = false;
   }
 }
 

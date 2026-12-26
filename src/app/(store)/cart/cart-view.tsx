@@ -33,15 +33,13 @@ export function CartView() {
     <p role="status" className="note note-warn mb-4">เอาออกจากตะกร้าแล้ว {removed} รายการ เพราะร้านเลิกขายแล้ว</p>
   );
   if (cart.length === 0) return <>{notice}<EmptyCart /></>;
-  if (error && !quote) {
-    return (
-      <div role="alert" className="note note-error">
-        <p>{error}</p>
-        <button className="btn btn-quiet mt-3" onClick={retry}>ลองอีกครั้ง</button>
-      </div>
-    );
-  }
-  if (!quote) return <p className="text-soft">กำลังตรวจราคาล่าสุด…</p>;
+  const failure = error && (
+    <div role="alert" className="note note-error mb-4">
+      <p>{error}</p>
+      <button className="btn btn-quiet mt-3" onClick={retry}>ลองอีกครั้ง</button>
+    </div>
+  );
+  if (!quote) return failure || <p className="text-soft">กำลังตรวจราคาล่าสุด…</p>;
 
   const quantityOf = new Map(cart.map((l) => [l.variantId, l.quantity]));
   const lines = quote.lines.filter((l) => quantityOf.has(l.variantId)).map((l) => ({ ...l, quantity: quantityOf.get(l.variantId)! }));
@@ -52,6 +50,7 @@ export function CartView() {
   return (
     <>
       {notice}
+      {failure}
       <ul className="divide-y divide-line border-y border-line">
         {lines.map((l) => (
           <li key={l.variantId} className="flex gap-4 py-4">

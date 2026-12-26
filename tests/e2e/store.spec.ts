@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { confirmOrder } from "@/services/order-admin";
+import { confirmOrder, listOrders } from "@/services/order-admin";
 import { addFromCard, cartCount, fillRecipient, orderFor, patchVariant, resetDb, seedProduct, seedShop } from "./helpers";
 
 let shopId: string;
@@ -168,4 +168,43 @@ test("ลิงก์ผิดเปิดไม่ได้ และ header �
   const home = (await request.get("/")).headers();
   expect(home).toMatchObject({ "x-frame-options": "DENY", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" });
   expect(home["content-security-policy"]).toContain("frame-ancestors 'none'");
+});
+
+test("คำตอบหายหลังสั่งสำเร็จ แล้วสั่งใหม่จากแท็บอื่น: ได้ออเดอร์เดียว", async ({ page, context }) => {
+  await page.goto("/");
+  await addFromCard(page, "น้ำปลา");
+  await page.goto("/checkout");
+  await fillRecipient(page);
+  // The server handles the order, but the answer never reaches the browser.
+  await page.route("**/checkout", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await page.getByRole("button", { name: /ส่งออเดอร์/ }).click();
+  await expect(page.getByText("ส่งไม่สำเร็จ")).toBeVisible();
+  await page.close();
+
+  const again = await context.newPage();
+  await again.goto("/checkout");
+  await fillRecipient(again);
+  await again.getByRole("button", { name: /ส่งออเดอร์/ }).click();
+  await expect(again).toHaveURL(/\/o\//);
+  expect((await listOrders(shopId, {})).orders).toHaveLength(1);
+});
+
+test("ตรวจราคาใหม่ไม่ได้ระหว่างสั่ง: บอกเหตุผลและลองใหม่ได้โดยข้อมูลที่กรอกไม่หาย", async ({ page, context }) => {
+  await page.goto("/");
+  await addFromCard(page, "น้ำปลา");
+  await page.goto("/checkout");
+  await fillRecipient(page);
+  await page.route("**/checkout", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  const other = await context.newPage();
+  await other.goto("/");
+  await addFromCard(other, "ข้าวหอม");
+  await expect(page.getByText("ติดต่อร้านไม่ได้")).toBeVisible();
+  await page.unroute("**/checkout");
+  await page.getByRole("button", { name: "ลองอีกครั้ง" }).click();
+  await expect(page.getByTestId("total")).toHaveText("฿235");
+  await expect(page.getByLabel("ชื่อผู้รับ")).toHaveValue(/สมใจ/);
 });

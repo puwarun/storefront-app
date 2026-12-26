@@ -4,7 +4,7 @@ import { DbError } from "@/lib/errors";
 import * as schema from "./schema";
 
 function createDb(url: string) {
-  const pool = new Pool({ connectionString: url, max: 10 });
+  const pool = new Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 10_000 });
   // An idle connection can drop when the database restarts. Without this the process would exit.
   pool.on("error", (error) => console.error("database connection lost:", error.message));
   return { pool, db: drizzle(pool, { schema }) };

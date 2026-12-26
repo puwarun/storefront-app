@@ -7,7 +7,9 @@ import { loginAction } from "../actions";
 export function LoginForm() {
   const { run, busy, error } = useAction();
   return (
+    // POST matters before the script loads: a plain submit would otherwise put the password in the address.
     <form
+      method="post"
       className="grid gap-4"
       onSubmit={(event) => {
         event.preventDefault();

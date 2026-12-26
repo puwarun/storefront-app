@@ -2,6 +2,7 @@ import { createHash, randomInt } from "node:crypto";
 import { and, asc, count, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withTx, type Tx } from "@/db/client";
 import { notifications, orderAttempts, orderEvents, orderItems, orders, products, variants } from "@/db/schema";
+import { MAX_LINES } from "@/cart/store";
 import { normalizePhone } from "@/domain/phone";
 import { UserError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
@@ -37,7 +38,6 @@ export type CustomerOrder = {
   shippingSatang: number;
 };
 
-const MAX_LINES = 100;
 const MAX_EDITS = 20;
 const HOUR = 3_600_000;
 

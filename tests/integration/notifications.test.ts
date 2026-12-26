@@ -106,3 +106,27 @@ test("mailerFromEnv เป็น null เมื่อขาดค่าใดค
     for (const key of Object.keys(full)) delete process.env[key];
   }
 });
+
+test("เซิร์ฟเวอร์เมลค้าง: ลูกค้ายังสั่งได้", async () => {
+  for (let i = 0; i < 12; i++) await place();
+  let release = () => {};
+  const hang = new Promise<void>((r) => (release = r));
+  const senders = Array.from({ length: 12 }, () => sendDue(() => hang));
+  await new Promise((r) => setTimeout(r, 200));
+  const ordered = await Promise.race([place().then(() => "ordered"), new Promise((r) => setTimeout(() => r("stuck"), 2000))]);
+  release();
+  await Promise.all(senders);
+  expect(ordered).toBe("ordered");
+});
+
+test("โปรเซสตายระหว่างส่ง: แจ้งเตือนถูกหยิบมาส่งใหม่ภายหลัง", async () => {
+  await place();
+  void sendDue(() => new Promise(() => {}));
+  await vi.waitFor(async () => expect(await rows()).toMatchObject([{ attempts: 1, status: "pending" }]));
+  const send = vi.fn(async () => {});
+  await sendDue(send);
+  expect(send).not.toHaveBeenCalled();
+  await sendDue(send, inMinutes(6));
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await rows()).toMatchObject([{ status: "sent" }]);
+});

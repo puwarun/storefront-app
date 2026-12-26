@@ -3,16 +3,27 @@
 import { useState } from "react";
 import { Message } from "@/components/message";
 import { useAction } from "@/components/use-action";
-import { parseBaht } from "@/domain/money";
+import { formatBaht, parseBaht } from "@/domain/money";
 import type { OrderStatus } from "@/domain/order-status";
 import { cancelOrderAction, confirmOrderAction, orderLinkAction, renewLinkAction, retryAlertAction, setShippingAction, shipOrderAction } from "../../../actions";
 
-type Props = { order: { id: string; version: number; status: OrderStatus; shippingSatang: number; alertFailed: boolean } };
+type Props = { order: { id: string; version: number; status: OrderStatus; itemsSatang: number; shippingSatang: number; alertFailed: boolean } };
+
+function isSame(text: string, satang: number): boolean {
+  try {
+    return parseBaht(text) === satang;
+  } catch {
+    return false;
+  }
+}
 
 export function OrderActions({ order }: Props) {
   const { run, busy, error, setError } = useAction();
   const [shipping, setShippingText] = useState(String(order.shippingSatang / 100));
   const [cancelling, setCancelling] = useState(false);
+  const [shippingOut, setShippingOut] = useState(false);
+  // Shipped orders cannot be changed, so a fee that was typed but not saved must be settled first.
+  const unsaved = !isSame(shipping, order.shippingSatang);
   const ref = { id: order.id, version: order.version };
   const open = order.status === "new" || order.status === "confirmed";
 
@@ -41,8 +52,17 @@ export function OrderActions({ order }: Props) {
             </>
           ) : (
             <>
-              <button className="btn btn-quiet" disabled={busy} onClick={() => withShipping(setShippingAction)}>บันทึกค่าส่ง</button>
-              <button className="btn btn-main" disabled={busy} onClick={() => run(() => shipOrderAction(ref))}>ส่งแล้ว</button>
+              <button className="btn btn-quiet" disabled={busy || !unsaved} onClick={() => withShipping(setShippingAction)}>บันทึกค่าส่ง</button>
+              {unsaved && <p>ค่าส่งที่แก้ยังไม่ได้บันทึก บันทึกก่อนกดส่งแล้ว</p>}
+              {shippingOut && !unsaved ? (
+                <>
+                  <p className="font-semibold">ยอดรวม {formatBaht(order.itemsSatang + order.shippingSatang)} กดยืนยันแล้วแก้ค่าส่งหรือยกเลิกไม่ได้อีก</p>
+                  <button className="btn btn-main" disabled={busy} onClick={() => run(() => shipOrderAction(ref))}>ยืนยันว่าส่งแล้ว</button>
+                  <button className="btn btn-quiet" onClick={() => setShippingOut(false)}>ยังไม่ส่ง</button>
+                </>
+              ) : (
+                <button className="btn btn-main" disabled={busy || unsaved} onClick={() => setShippingOut(true)}>ส่งแล้ว</button>
+              )}
             </>
           )}
         </section>

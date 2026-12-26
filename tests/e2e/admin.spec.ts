@@ -108,7 +108,13 @@ test("รับเรื่องพร้อมค่าส่ง → ลูก
   const customer = await context.newPage();
   await customer.goto(o.path);
   await expect(customer.getByTestId("total")).toHaveText("฿120");
+  // A fee typed but not saved must not be lost by shipping, which cannot be undone.
+  await page.getByLabel("ค่าส่ง (บาท)").fill("60");
+  await expect(page.getByRole("button", { name: "ส่งแล้ว" })).toBeDisabled();
+  await page.getByRole("button", { name: "บันทึกค่าส่ง" }).click();
   await page.getByRole("button", { name: "ส่งแล้ว" }).click();
+  await expect(page.getByText("ยอดรวม ฿130")).toBeVisible();
+  await page.getByRole("button", { name: "ยืนยันว่าส่งแล้ว" }).click();
   await expect(page.getByRole("button", { name: "ส่งแล้ว" })).toHaveCount(0);
   await customer.reload();
   await expect(customer.getByRole("heading", { name: "ส่งแล้ว" })).toBeVisible();
@@ -173,4 +179,16 @@ test("หมวดหมู่และข้อมูลร้านแก้�
   await expect(page.getByRole("link", { name: "ร้านป้าแดง" })).toBeVisible();
   await expect(page.getByRole("link", { name: "ของแห้ง" })).toBeVisible();
   await expect(page.getByRole("link", { name: "021234567" })).toBeVisible();
+});
+
+test("กด login ก่อน JavaScript โหลด: รหัสผ่านไม่ไปอยู่ในที่อยู่เว็บ", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto("/admin/login");
+  await page.getByLabel("อีเมล").fill(email);
+  await page.getByLabel("รหัสผ่าน").fill(password);
+  await page.getByLabel("รหัสผ่าน").press("Enter");
+  await page.waitForLoadState();
+  expect(page.url()).not.toContain("password");
+  await context.close();
 });

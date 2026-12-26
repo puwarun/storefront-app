@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { MAX_LINES } from "@/cart/store";
+import { isUuid } from "./ids";
 
-const uuid = z.uuid();
+// The same check the browser's cart uses, so one odd id cannot make the server refuse the whole cart.
+const uuid = z.string().refine(isUuid, "รหัสไม่ถูกต้อง");
 const satang = z.int().min(0).max(1_000_000_000);
 
-export const cartLines = z.array(z.object({ variantId: uuid, quantity: z.int().min(1).max(99) })).max(100);
+export const cartLines = z.array(z.object({ variantId: uuid, quantity: z.int().min(1).max(99) })).max(MAX_LINES);
 const seen = z.array(z.object({ variantId: uuid, priceSatang: satang })).max(100);
 const recipient = z.object({ name: z.string().max(200), phone: z.string().max(40), address: z.string().max(1000), note: z.string().max(1000).optional() });
 

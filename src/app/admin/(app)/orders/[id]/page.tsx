@@ -43,7 +43,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             </ul>
           </section>
         </div>
-        <OrderActions key={order.status} order={{ id: order.id, version: order.version, status: order.status, shippingSatang: order.shippingSatang, alertFailed: order.alertFailed }} />
+        <OrderActions key={order.status} order={{ id: order.id, version: order.version, status: order.status, itemsSatang: order.itemsSatang, shippingSatang: order.shippingSatang, alertFailed: order.alertFailed }} />
       </div>
     </>
   );

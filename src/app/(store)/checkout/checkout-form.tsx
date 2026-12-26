@@ -7,27 +7,35 @@ import { useQuote } from "@/cart/use-quote";
 import { ItemTable, Totals } from "@/components/order-parts";
 import { orderable, QuoteChanges } from "@/components/quote-changes";
 import { readRecipient, RecipientFields } from "@/components/recipient-fields";
+import { isUuid } from "@/lib/ids";
 import type { Quote } from "@/services/orders";
 import { placeOrderAction } from "../actions";
 import { EmptyCart } from "../cart/cart-view";
 
 const KEY = "order-key";
+const DAY = 86_400_000;
+let memoryKey: string | undefined;
 
-/** Survives a reload, so sending again after a lost answer finds the same order instead of making a second one. */
+/**
+ * Kept beside the cart, for every tab: sending again after a lost answer finds the same order instead of
+ * making a second one. After a day an equal order is more likely a new one.
+ */
 function orderKey(): string {
   try {
-    const key = sessionStorage.getItem(KEY) ?? crypto.randomUUID();
-    sessionStorage.setItem(KEY, key);
+    const [saved, at] = (localStorage.getItem(KEY) ?? "").split(" ");
+    if (saved && isUuid(saved) && Date.now() - Number(at) < DAY) return saved;
+    const key = crypto.randomUUID();
+    localStorage.setItem(KEY, `${key} ${Date.now()}`);
     return key;
   } catch {
     return (memoryKey ??= crypto.randomUUID());
   }
 }
-let memoryKey: string | undefined;
+
 function forgetKey(): void {
   memoryKey = undefined;
   try {
-    sessionStorage.removeItem(KEY);
+    localStorage.removeItem(KEY);
   } catch {}
 }
 
@@ -42,11 +50,13 @@ export function CheckoutForm() {
   if (sending && cart?.length === 0) return <p className="text-lg">ส่งออเดอร์แล้ว กำลังเปิดหน้าออเดอร์…</p>;
   if (!cart) return <p className="text-soft">กำลังเปิดตะกร้า…</p>;
   if (cart.length === 0) return <>{change && <div className="mb-4"><QuoteChanges {...change} /></div>}<EmptyCart /></>;
-  if (!quote) {
-    return quoteError ? (
-      <div role="alert" className="note note-error"><p>{quoteError}</p><button className="btn btn-quiet mt-3" onClick={retry}>ลองอีกครั้ง</button></div>
-    ) : <p className="text-soft">กำลังตรวจราคาล่าสุด…</p>;
-  }
+  const failure = quoteError && (
+    <div role="alert" className="note note-error">
+      <p>{quoteError}</p>
+      <button type="button" className="btn btn-quiet mt-3" onClick={retry}>ลองอีกครั้ง</button>
+    </div>
+  );
+  if (!quote) return failure || <p className="text-soft">กำลังตรวจราคาล่าสุด…</p>;
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,6 +104,7 @@ export function CheckoutForm() {
         <label>เว็บไซต์<input name="website" tabIndex={-1} autoComplete="off" /></label>
       </div>
       {change && <QuoteChanges {...change} />}
+      {failure}
       {message && <p role="alert" className="note note-error">{message}</p>}
       <div>
         <button className="btn btn-main w-full text-lg" disabled={sending || !fresh}>
