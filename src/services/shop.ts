@@ -21,3 +21,9 @@ export async function ensureShop(name: string): Promise<string> {
     return shop!.id;
   });
 }
+
+export type ShopInput = { name: string; phone: string; lineId: string; afterOrderText: string };
+
+export async function updateShop(shopId: string, i: ShopInput): Promise<void> {
+  await withTx((tx) => tx.update(shops).set(i).where(eq(shops.id, shopId)));
+}
