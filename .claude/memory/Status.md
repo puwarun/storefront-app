@@ -5,11 +5,11 @@ The project was renamed on 2026-12-29. The database, its user and the Docker pro
 Updated 2026-12-29. Evidence: ESTABLISHED for what tests cover and for Gmail delivery.
 
 - Round 1 is merged into `main` . Design and plan: `docs/superpowers/`.
-- Tests on `stock-link`: 8 unit, 81 integration, 24 browser, all passing. A fresh clone set up from the README can take an order.
+- Tests: 8 unit, 81 integration, 24 browser, all passing. A fresh clone set up from the README can take an order.
 - 2026-12-29, merged into `main`: shop front redesigned as a lit shelf, grouped by category (8 per shelf, then "ดูทั้งหมด"). Samples are 16 real products, photos from Open Food Facts (CC BY-SA 3.0, credited), prices made up. The 8 drawn samples are archived in the dev database, not deleted.
 - Email works: on 2026-12-29 the new, edited and cancelled alerts for test order 261229-NVPJ all reached the owner's inbox. That order had made-up customer details and is cancelled.
 - The owner has a back office account (2026-12-29). Test order 261229-39XH is open for them to practise on.
-- 2026-12-29, branch `stock-link` (not merged): accepting an order takes stock from `stock-app`, cancelling gives it back. Matching half is branch `shop-link` in `~/Desktop/stock-app` (not merged, not pushed); both must be merged together. Designs: `docs/superpowers/specs/2026-12-29-stock-link-design.md` here and `2026-12-29-shop-link-design.md` there. The 16 samples are linked to the trial business "ร้านชำตัวอย่าง" in stock-app (made-up amounts). stock-app on port 3300 runs a production build: rebuild and restart it after changing its code.
+- 2026-12-29, merged into `main`: accepting an order takes stock from `stock-app`, cancelling gives it back. Matching half is on `main` in `~/Desktop/stock-app` (GitHub: stock-platform, public). Designs: `docs/superpowers/specs/2026-12-29-stock-link-design.md` here and `2026-12-29-shop-link-design.md` there. The 16 samples are linked to the trial business "ร้านชำตัวอย่าง" in stock-app (made-up amounts). stock-app on port 3300 runs a production build: rebuild and restart it after changing its code.
 - Stock link, known and left: a key can return another shop's order within the same business if it knows the order id; the settings page does not mark a key whose creator lost access.
 - Going live was called off by the owner on 2026-12-29. The preparation stays on branch `go-live`.
 - GitHub: private repo `storefront-app` on the owner's account. `go-live` is not pushed.
