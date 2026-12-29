@@ -2,12 +2,12 @@
 
 The project was renamed on 2026-12-29. The database, its user and the Docker project keep the name `storefront` on purpose: a new name would start an empty database.
 
-Updated 2026-12-29. Evidence: ESTABLISHED for what tests cover and for Gmail delivery of a new-order alert.
+Updated 2026-12-29. Evidence: ESTABLISHED for what tests cover and for Gmail delivery.
 
 - Round 1 is merged into `main` (local only, never pushed). Design and plan: `docs/superpowers/`.
 - Tests: 8 unit, 63 integration, 22 browser, all passing. A fresh clone set up from the README can take an order.
 - 2026-12-29, merged into `main`: shop front redesigned as a lit shelf, grouped by category (8 per shelf, then "ดูทั้งหมด"). Samples are 16 real products, photos from Open Food Facts (CC BY-SA 3.0, credited), prices made up. The 8 drawn samples are archived in the dev database, not deleted.
-- Email works: on 2026-12-29 the alert for test order 261229-NVPJ reached the owner's inbox. That order has made-up customer details and is still open.
+- Email works: on 2026-12-29 the new, edited and cancelled alerts for test order 261229-NVPJ all reached the owner's inbox. That order had made-up customer details and is cancelled.
 - Waiting on the owner: a back office account (`pnpm staff add`).
 - Known small issues, not fixed: an old product or category form overwrites newer edits; phones pasted with long dashes are refused; photos over 50 megapixels get a misleading message; `order_attempts` keeps old IPs; staff must be tied to the site's shop before a second shop exists.
 - Before going public: see "ก่อนขึ้นเว็บจริง" in README.
