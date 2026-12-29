@@ -101,8 +101,11 @@ test("รับเรื่องพร้อมค่าส่ง → ลูก
   await expect(page).toHaveTitle(/\(1\)/);
   await page.getByRole("link", { name: new RegExp(o.number) }).click();
   await expect(page.getByRole("link", { name: "0812345678" })).toHaveAttribute("href", "tel:0812345678");
+  // Nothing is filled in for the staff, so an order cannot be taken with free shipping by accident.
+  await expect(page.getByLabel("ค่าส่ง (บาท)")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "ใส่ค่าส่งก่อนรับเรื่อง" })).toBeDisabled();
   await page.getByLabel("ค่าส่ง (บาท)").fill("50");
-  await page.getByRole("button", { name: "รับเรื่อง" }).click();
+  await page.getByRole("button", { name: "รับเรื่อง ยอดรวม ฿120" }).click();
   await expect(page.getByRole("button", { name: "ส่งแล้ว" })).toBeVisible();
 
   const customer = await context.newPage();
@@ -128,11 +131,31 @@ test("ลูกค้าแก้ขณะร้านเปิดหน้า�
   await page.goto(`/admin/orders/${o.orderId}`);
   await expect(page.getByTestId("total")).toHaveText("฿35");
   await editOrder({ shopId }, { orderId: o.orderId, token: o.token, version: 1, lines: [{ variantId, quantity: 4 }], seen: [{ variantId, priceSatang: 3500 }], recipient });
-  await page.getByRole("button", { name: "รับเรื่อง" }).click();
+  await page.getByLabel("ค่าส่ง (บาท)").fill("0");
+  await page.getByRole("button", { name: "รับเรื่อง ยอดรวม ฿35" }).click();
   await expect(page.getByText("ลูกค้าเพิ่งแก้ออเดอร์นี้ ตรวจรายการล่าสุดแล้วกดรับเรื่องอีกครั้ง")).toBeVisible();
   await expect(page.getByTestId("total")).toHaveText("฿140");
-  await page.getByRole("button", { name: "รับเรื่อง" }).click();
+  await page.getByRole("button", { name: "รับเรื่อง ยอดรวม ฿140" }).click();
   await expect(page.getByRole("button", { name: "ส่งแล้ว" })).toBeVisible();
+});
+
+test("ค่าส่งที่พิมพ์ผิดรับเรื่องไม่ได้ และเพื่อนร่วมร้านรับเรื่องไปก่อนแล้วเห็นค่าส่งที่บันทึกไว้", async ({ page, context }) => {
+  const { variantIds } = await seedProduct(shopId, { variants: [{ name: "ขวด", sku: "F", priceSatang: 3500 }] });
+  const o = await orderFor(shopId, variantIds[0]!, 3500);
+  await signIn(page);
+  await page.goto(`/admin/orders/${o.orderId}`);
+  await page.getByLabel("ค่าส่ง (บาท)").fill("ห้าสิบ");
+  await page.getByRole("button", { name: "รับเรื่อง", exact: true }).click();
+  await expect(page.getByText("ราคาต้องเป็นตัวเลข")).toBeVisible();
+
+  const other = await context.newPage();
+  await other.goto(`/admin/orders/${o.orderId}`);
+  await other.getByLabel("ค่าส่ง (บาท)").fill("๔๐");
+  await other.getByRole("button", { name: "รับเรื่อง ยอดรวม ฿75" }).click();
+  await expect(other.getByRole("button", { name: "ส่งแล้ว" })).toBeEnabled();
+  await page.reload();
+  await expect(page.getByLabel("ค่าส่ง (บาท)")).toHaveValue("40");
+  await expect(page.getByRole("button", { name: "ส่งแล้ว" })).toBeEnabled();
 });
 
 test("ยกเลิกต้องมีเหตุผล ออกลิงก์ใหม่ได้ และเห็นว่าแจ้งเตือนไม่สำเร็จ", async ({ page, request }) => {

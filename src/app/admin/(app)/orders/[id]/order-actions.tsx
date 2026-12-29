@@ -9,21 +9,24 @@ import { cancelOrderAction, confirmOrderAction, orderLinkAction, renewLinkAction
 
 type Props = { order: { id: string; version: number; status: OrderStatus; itemsSatang: number; shippingSatang: number; alertFailed: boolean } };
 
-function isSame(text: string, satang: number): boolean {
+function readBaht(text: string): number | null {
   try {
-    return parseBaht(text) === satang;
+    return parseBaht(text);
   } catch {
-    return false;
+    return null;
   }
 }
 
 export function OrderActions({ order }: Props) {
   const { run, busy, error, setError } = useAction();
-  const [shipping, setShippingText] = useState(String(order.shippingSatang / 100));
+  const [typed, setTyped] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [shippingOut, setShippingOut] = useState(false);
+  // A new order starts blank: a ready-made 0 is too easy to accept as free shipping.
+  const shipping = typed ?? (order.status === "new" ? "" : String(order.shippingSatang / 100));
+  const fee = readBaht(shipping);
   // Shipped orders cannot be changed, so a fee that was typed but not saved must be settled first.
-  const unsaved = !isSame(shipping, order.shippingSatang);
+  const unsaved = fee !== order.shippingSatang;
   const ref = { id: order.id, version: order.version };
   const open = order.status === "new" || order.status === "confirmed";
 
@@ -43,12 +46,14 @@ export function OrderActions({ order }: Props) {
         <section className="grid gap-3 rounded-md bg-tile p-4">
           <label className="grid gap-1 font-semibold">
             ค่าส่ง (บาท)
-            <input className="field font-normal" inputMode="decimal" value={shipping} onChange={(e) => setShippingText(e.target.value)} />
+            <input className="field font-normal" inputMode="decimal" value={shipping} onChange={(e) => setTyped(e.target.value)} />
           </label>
           {order.status === "new" ? (
             <>
-              <p className="text-soft">ตกลงค่าส่งกับลูกค้าก่อน หลังรับเรื่องแล้วลูกค้าจะแก้ออเดอร์เองไม่ได้</p>
-              <button className="btn btn-main" disabled={busy} onClick={() => withShipping(confirmOrderAction)}>รับเรื่อง</button>
+              <p className="text-soft">ตกลงค่าส่งกับลูกค้าก่อน ถ้าส่งฟรีให้ใส่ 0 หลังรับเรื่องแล้วลูกค้าจะแก้ออเดอร์เองไม่ได้</p>
+              <button className="btn btn-main" disabled={busy || !shipping.trim()} onClick={() => withShipping(confirmOrderAction)}>
+                {!shipping.trim() ? "ใส่ค่าส่งก่อนรับเรื่อง" : fee === null ? "รับเรื่อง" : `รับเรื่อง ยอดรวม ${formatBaht(order.itemsSatang + fee)}`}
+              </button>
             </>
           ) : (
             <>
