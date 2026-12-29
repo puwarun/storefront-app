@@ -8,6 +8,7 @@ import { cartLines, editOrderInput, orderRef, placeOrderInput } from "@/lib/sche
 import { searchVariants } from "@/services/catalog";
 import { sendAlerts } from "@/services/notifications";
 import { cancelByCustomer, editOrder, placeOrder, quote } from "@/services/orders";
+import { syncStock } from "@/services/stock";
 
 export const quoteAction = publicAction(cartLines, ({ shopId }, lines) => quote(shopId, lines));
 
@@ -29,5 +30,6 @@ export const editOrderAction = publicAction(editOrderInput, async (c, input) => 
 
 export const cancelOrderAction = publicAction(orderRef, async (c, input) => {
   await cancelByCustomer(c, input);
+  after(syncStock);
   after(sendAlerts);
 });

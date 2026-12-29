@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { FAKE_STOCK } from "./tests/fake-stock";
 
 // Its own database and port, so it can run beside the integration tests and the dev server.
 process.env.TEST_DATABASE = "storefront_e2e";
@@ -20,7 +21,7 @@ export default defineConfig({
     command: "pnpm exec next build && pnpm exec next start -H 127.0.0.1 -p 3410",
     url: `${APP_URL}/admin/login`,
     timeout: 120_000,
-    env: { APP_URL, DATABASE_URL: DATABASE_URL!, UPLOAD_DIR: UPLOAD_DIR!, ORDER_LINK_SECRET: ORDER_LINK_SECRET!, SHOP_SLUG: SHOP_SLUG!, SMTP_USER: "", SMTP_APP_PASSWORD: "", NOTIFY_TO: "", TRUST_PROXY: "" },
+    env: { APP_URL, DATABASE_URL: DATABASE_URL!, UPLOAD_DIR: UPLOAD_DIR!, ORDER_LINK_SECRET: ORDER_LINK_SECRET!, SHOP_SLUG: SHOP_SLUG!, SMTP_USER: "", SMTP_APP_PASSWORD: "", NOTIFY_TO: "", TRUST_PROXY: "", ...FAKE_STOCK },
     reuseExistingServer: false,
   },
 });

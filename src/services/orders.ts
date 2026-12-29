@@ -8,6 +8,7 @@ import { UserError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
 import { isOrderToken, orderToken } from "@/lib/order-link";
 import { coverImage } from "./catalog";
+import { givingBack } from "./stock";
 
 export type CartLine = { variantId: string; quantity: number };
 export type QuoteLine = {
@@ -222,7 +223,7 @@ export async function editOrder(
 export async function cancelByCustomer(c: { shopId: string }, i: { orderId: string; token: string; version: number }): Promise<void> {
   await withTx(async (tx) => {
     const order = await openForCustomer(tx, c.shopId, i);
-    await tx.update(orders).set({ status: "cancelled", version: order.version + 1 }).where(and(eq(orders.shopId, c.shopId), eq(orders.id, order.id)));
+    await tx.update(orders).set({ status: "cancelled", version: order.version + 1, ...givingBack(order) }).where(and(eq(orders.shopId, c.shopId), eq(orders.id, order.id)));
     await record(tx, order, "cancelled");
   });
 }

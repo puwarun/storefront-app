@@ -108,6 +108,10 @@ export const variants = pgTable(
     inStock: boolean("in_stock").notNull().default(true),
     retiredAt: at("retired_at"),
     position: integer("position").notNull(),
+    /** The item and unit in stock-app. When set, inStock follows stock-app instead of the staff. */
+    stockSku: text("stock_sku"),
+    stockUnit: text("stock_unit"),
+    stockError: text("stock_error"),
   },
   (t) => [
     unique("variants_shop_id_id").on(t.shopId, t.id),
@@ -115,9 +119,11 @@ export const variants = pgTable(
     index("variants_product").on(t.shopId, t.productId),
     foreignKey({ name: "variants_product_fk", columns: [t.shopId, t.productId], foreignColumns: [products.shopId, products.id] }),
     check("variants_price", sql`${t.priceSatang} >= 0`),
+    check("variants_stock_link", sql`(${t.stockSku} is null) = (${t.stockUnit} is null)`),
   ],
 );
 
+export type StockState = "taking" | "taken" | "returning" | "returned";
 export const orders = pgTable(
   "orders",
   {
@@ -135,6 +141,10 @@ export const orders = pgTable(
     note: text("note").notNull().default(""),
     shippingSatang: integer("shipping_satang").notNull().default(0),
     placedAt: at("placed_at").notNull().defaultNow(),
+    /** What this order holds in stock-app. "taking" is saved before asking, so a lost answer is always followed up. */
+    stockState: text("stock_state").$type<StockState>(),
+    stockError: text("stock_error"),
+    stockTryAt: at("stock_try_at"),
   },
   (t) => [
     unique("orders_shop_id_id").on(t.shopId, t.id),
@@ -142,6 +152,8 @@ export const orders = pgTable(
     unique("orders_shop_id_key").on(t.shopId, t.idempotencyKey),
     index("orders_list").on(t.shopId, t.status, t.placedAt),
     check("orders_shipping", sql`${t.shippingSatang} >= 0`),
+    check("orders_stock_state", sql`${t.stockState} in ('taking', 'taken', 'returning', 'returned')`),
+    index("orders_stock_due").on(t.stockTryAt).where(sql`${t.stockState} in ('taking', 'returning')`),
   ],
 );
 

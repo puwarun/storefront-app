@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, ilike, or, sql } from "drizzle-orm";
 import type { Staff } from "@/auth/session";
 import { withTx, type Tx } from "@/db/client";
-import { notifications, orderEvents, orderItems, orders, users } from "@/db/schema";
+import { notifications, orderEvents, orderItems, orders, users, type StockState } from "@/db/schema";
 import { toArabicDigits } from "@/domain/money";
 import { canMove, STATUS_LABEL, type OrderStatus } from "@/domain/order-status";
 import { appUrl } from "@/lib/app-url";
@@ -9,6 +9,7 @@ import { UserError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
 import { orderPath, orderToken } from "@/lib/order-link";
 import { loadItems, recipientOf, sumItems, type CustomerOrder } from "./orders";
+import { givingBack, linkedLines, requireStock, taking } from "./stock";
 
 export type OrderRow = {
   id: string;
@@ -22,7 +23,7 @@ export type OrderRow = {
   alertFailed: boolean;
 };
 export type OrderEvent = { kind: (typeof orderEvents.$inferSelect)["kind"]; actorName: string | null; detail: Record<string, unknown>; at: Date };
-export type StaffOrder = CustomerOrder & { events: OrderEvent[]; alertFailed: boolean };
+export type StaffOrder = CustomerOrder & { events: OrderEvent[]; alertFailed: boolean; stockState: StockState | null; stockError: string | null };
 type Ref = { id: string; version: number };
 
 const PAGE_SIZE = 30;
@@ -79,6 +80,7 @@ export async function getOrder(shopId: string, id: string): Promise<StaffOrder |
     return {
       id, number: order.number, status: order.status, version: order.version, placedAt: order.placedAt, shippingSatang: order.shippingSatang,
       recipient: recipientOf(order), items, itemsSatang: sumItems(items), alertFailed: row.alertFailed,
+      stockState: order.stockState, stockError: order.stockError,
       events: events.map((e) => ({ ...e, detail: e.detail as Record<string, unknown> })),
     };
   });
@@ -92,7 +94,20 @@ async function lockOrder(tx: Tx, shopId: string, id: string): Promise<Order> {
   return order;
 }
 
-/** Every change by staff: refused when the screen they were looking at is out of date. */
+/** Refused when the screen they were looking at is out of date. */
+async function lockForStaff(tx: Tx, staff: Staff, i: Ref, allowed: (status: OrderStatus) => boolean): Promise<Order> {
+  const order = await lockOrder(tx, staff.shopId, i.id);
+  if (!allowed(order.status)) throw new UserError("BAD_STATUS", `ทำรายการนี้ไม่ได้ เพราะสถานะของออเดอร์คือ "${STATUS_LABEL[order.status]}"`);
+  if (order.version !== i.version) {
+    throw new UserError(
+      "STALE",
+      order.status === "new" ? "ลูกค้าเพิ่งแก้ออเดอร์นี้ ตรวจรายการล่าสุดแล้วกดรับเรื่องอีกครั้ง" : "ออเดอร์นี้เพิ่งถูกแก้จากอีกหน้าจอ ตรวจข้อมูลล่าสุดแล้วลองอีกครั้ง",
+    );
+  }
+  return order;
+}
+
+/** Every change by staff. */
 async function change(
   staff: Staff,
   i: Ref,
@@ -101,14 +116,7 @@ async function change(
   work: (order: Order) => { set: Partial<typeof orders.$inferInsert>; detail?: Record<string, unknown> },
 ): Promise<void> {
   await withTx(async (tx) => {
-    const order = await lockOrder(tx, staff.shopId, i.id);
-    if (!allowed(order.status)) throw new UserError("BAD_STATUS", `ทำรายการนี้ไม่ได้ เพราะสถานะของออเดอร์คือ "${STATUS_LABEL[order.status]}"`);
-    if (order.version !== i.version) {
-      throw new UserError(
-        "STALE",
-        order.status === "new" ? "ลูกค้าเพิ่งแก้ออเดอร์นี้ ตรวจรายการล่าสุดแล้วกดรับเรื่องอีกครั้ง" : "ออเดอร์นี้เพิ่งถูกแก้จากอีกหน้าจอ ตรวจข้อมูลล่าสุดแล้วลองอีกครั้ง",
-      );
-    }
+    const order = await lockForStaff(tx, staff, i, allowed);
     const { set, detail = {} } = work(order);
     await tx.update(orders).set({ ...set, version: order.version + 1 }).where(and(eq(orders.shopId, staff.shopId), eq(orders.id, order.id)));
     await tx.insert(orderEvents).values({ shopId: staff.shopId, orderId: order.id, kind, actorUserId: staff.userId, detail });
@@ -117,11 +125,23 @@ async function change(
 
 const moving = (to: OrderStatus) => (from: OrderStatus) => canMove(from, to);
 
-export const confirmOrder = (staff: Staff, i: Ref & { shippingSatang: number }): Promise<void> =>
-  change(staff, i, "confirmed", moving("confirmed"), () => ({
-    set: { status: "confirmed", shippingSatang: i.shippingSatang },
-    detail: { shippingSatang: i.shippingSatang },
+/** Takes the goods from stock-app first, outside any transaction. If that is refused, the order stays as it was. */
+export async function confirmOrder(staff: Staff, i: Ref & { shippingSatang: number }): Promise<void> {
+  const take = await withTx(async (tx) => {
+    const order = await lockForStaff(tx, staff, i, moving("confirmed"));
+    if (order.stockState === "returning") throw new UserError("STOCK_BUSY", "กำลังคืนสต๊อกจากการรับเรื่องครั้งก่อน รอสักครู่แล้วลองใหม่");
+    const lines = await linkedLines(tx, staff.shopId, order.id);
+    if (lines.length === 0) return null;
+    const stock = requireStock();
+    await tx.update(orders).set(taking()).where(and(eq(orders.shopId, staff.shopId), eq(orders.id, order.id)));
+    return () => stock.issue({ ref: order.id, number: order.number, lines });
+  });
+  const doc = await take?.();
+  await change(staff, i, "confirmed", moving("confirmed"), () => ({
+    set: { status: "confirmed", shippingSatang: i.shippingSatang, ...(doc && { stockState: "taken" as const, stockError: null, stockTryAt: null }) },
+    detail: { shippingSatang: i.shippingSatang, ...(doc && { stockDoc: doc.docNo }) },
   }));
+}
 
 export const setShipping = (staff: Staff, i: Ref & { shippingSatang: number }): Promise<void> =>
   change(staff, i, "shipping_changed", (status) => status === "confirmed", (order) => ({
@@ -135,7 +155,7 @@ export const shipOrder = (staff: Staff, i: Ref): Promise<void> =>
 export async function cancelOrder(staff: Staff, i: Ref & { reason: string }): Promise<void> {
   const reason = i.reason.trim();
   if (!reason) throw new UserError("NO_REASON", "กรุณาใส่เหตุผลที่ยกเลิก");
-  await change(staff, i, "cancelled", moving("cancelled"), () => ({ set: { status: "cancelled" }, detail: { reason } }));
+  await change(staff, i, "cancelled", moving("cancelled"), (order) => ({ set: { status: "cancelled", ...givingBack(order) }, detail: { reason } }));
 }
 
 const linkFor = (id: string, linkVersion: number) => new URL(orderPath(id, orderToken(id, linkVersion)), appUrl()).toString();

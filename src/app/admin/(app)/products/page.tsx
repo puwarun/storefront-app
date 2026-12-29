@@ -29,7 +29,14 @@ export default async function ProductsPage() {
                 {p.variants.map((v) => (
                   <li key={v.id} className="flex min-h-11 items-center gap-3">
                     <span className="min-w-0 flex-1 break-words">{v.name}, {formatBaht(v.priceSatang)}</span>
-                    <StockSwitch variantId={v.id} inStock={v.inStock} label={`มีของ ${p.name} ${v.name}`} />
+                    {v.stockSku === null ? (
+                      <StockSwitch variantId={v.id} inStock={v.inStock} label={`มีของ ${p.name} ${v.name}`} />
+                    ) : (
+                      <span className="text-right">
+                        <span className={`font-semibold ${v.inStock ? "text-leaf" : "text-chili"}`}>{v.inStock ? "มีของ" : "ของหมด"}</span> <span className="text-soft">ตาม stock-app</span>
+                        {v.stockError && <span className="block text-chili">{v.stockError}</span>}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

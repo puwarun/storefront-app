@@ -4,6 +4,7 @@ import { createStaff } from "@/auth/staff";
 import { withTx } from "@/db/client";
 import { notifications } from "@/db/schema";
 import { editOrder } from "@/services/orders";
+import { fakeStock } from "../fake-stock";
 import { addFromCard, cartCount, orderFor, recipient, resetDb, seedProduct, seedShop } from "./helpers";
 
 const email = "may@example.test";
@@ -214,4 +215,40 @@ test("กด login ก่อน JavaScript โหลด: รหัสผ่า�
   await page.waitForLoadState();
   expect(page.url()).not.toContain("password");
   await context.close();
+});
+
+test("จับคู่กับ stock-app: ของไม่พอรับเรื่องไม่ได้ พอแล้วตัด ยกเลิกแล้วคืน", async ({ page }) => {
+  const stock = await fakeStock({ "SOY/ขวด": 1 });
+  try {
+    const { productId, variantIds } = await seedProduct(shopId, { name: "ซีอิ๊ว", variants: [{ name: "ขวด", sku: "S1", priceSatang: 5000 }] });
+    await signIn(page);
+    await page.goto(`/admin/products/${productId}`);
+    await page.getByLabel("SKU ใน stock-app").fill("NOPE");
+    await page.getByLabel("หน่วยที่ตัด").fill("ขวด");
+    await page.getByRole("button", { name: "บันทึกสินค้า" }).click();
+    await expect(page.getByText("ไม่พบ SKU NOPE")).toBeVisible();
+    await page.getByLabel("SKU ใน stock-app").fill("SOY");
+    await page.getByRole("button", { name: "บันทึกสินค้า" }).click();
+    await expect(page.getByText("บันทึกแล้ว")).toBeVisible();
+    await page.goto("/admin/products");
+    await expect(page.getByText("มีของ ตาม stock-app")).toBeVisible();
+    await expect(page.getByRole("switch")).toHaveCount(0);
+
+    const o = await orderFor(shopId, variantIds[0]!, 5000, 3);
+    await page.goto(`/admin/orders/${o.orderId}`);
+    await page.getByLabel("ค่าส่ง (บาท)").fill("0");
+    await page.getByRole("button", { name: /^รับเรื่อง/ }).click();
+    await expect(page.getByText("ของไม่พอ: SOY")).toBeVisible();
+    stock.have["SOY/ขวด"] = 3;
+    await page.getByRole("button", { name: /^รับเรื่อง/ }).click();
+    await expect(page.getByText("ตัดสต๊อกแล้ว")).toBeVisible();
+    expect(stock.have["SOY/ขวด"]).toBe(0);
+    await page.getByRole("button", { name: "ยกเลิกออเดอร์" }).click();
+    await page.getByLabel("เหตุผลที่ยกเลิก").fill("ลองระบบ");
+    await page.getByRole("button", { name: "ยืนยันยกเลิก" }).click();
+    await expect(page.getByText("คืนสต๊อกแล้ว")).toBeVisible();
+    expect(stock.have["SOY/ขวด"]).toBe(3);
+  } finally {
+    await stock.stop();
+  }
 });

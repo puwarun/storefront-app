@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isUuid } from "@/lib/ids";
+import { stockFromEnv } from "@/lib/stock-client";
 import { requireStaff } from "@/lib/request";
 import { getStaffProduct, listCategories } from "@/services/catalog";
 import { ProductForm } from "../product-form";
@@ -29,7 +30,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
       </div>
       {product.status === "published" && <p className="mb-6 text-soft">สินค้านี้ขายอยู่ การแก้มีผลกับหน้าร้านทันที</p>}
       <Images productId={id} images={product.images} />
-      <ProductForm product={product} categories={await listCategories(shopId)} />
+      <ProductForm linkable={stockFromEnv() !== null} product={product} categories={await listCategories(shopId)} />
     </div>
   );
 }

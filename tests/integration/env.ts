@@ -15,4 +15,4 @@ process.env.SHOP_SLUG = "shop";
 process.env.ORDER_LIMIT_PER_HOUR = "30";
 process.env.ORDER_LINK_SECRET = "test-only-secret-test-only-secret";
 // Tests never send real email.
-for (const key of ["SMTP_USER", "SMTP_APP_PASSWORD", "NOTIFY_TO", "TRUST_PROXY"]) delete process.env[key];
+for (const key of ["SMTP_USER", "SMTP_APP_PASSWORD", "NOTIFY_TO", "TRUST_PROXY", "STOCK_URL", "STOCK_KEY"]) delete process.env[key];

@@ -5,9 +5,9 @@ import { categories, orderItems, productImages, products, variants } from "@/db/
 import { DbError, UserError } from "@/lib/errors";
 
 export type ProductStatus = (typeof products.$inferSelect)["status"];
-export type VariantInput = { id?: string; name: string; sku: string; priceSatang: number; inStock: boolean };
+export type VariantInput = { id?: string; name: string; sku: string; priceSatang: number; inStock: boolean; stockSku?: string | null; stockUnit?: string | null };
 export type ProductInput = { id?: string; name: string; description: string; categoryId: string | null; variants: VariantInput[] };
-export type StaffVariant = VariantInput & { id: string };
+export type StaffVariant = Required<VariantInput> & { stockError: string | null };
 export type Image = { id: string; file: string; width: number; height: number };
 export type StaffProduct = {
   id: string;
@@ -138,7 +138,7 @@ async function loadProducts(shopId: string, where?: ReturnType<typeof and>): Pro
       id, slug, name, description, categoryId, status,
       images: imageRows.filter((i) => i.productId === id).map((i) => ({ id: i.id, file: i.file, width: i.width, height: i.height })),
       variants: variantRows.filter((v) => v.productId === id)
-        .map((v) => ({ id: v.id, name: v.name, sku: v.sku, priceSatang: v.priceSatang, inStock: v.inStock })),
+        .map((v) => ({ id: v.id, name: v.name, sku: v.sku, priceSatang: v.priceSatang, inStock: v.inStock, stockSku: v.stockSku, stockUnit: v.stockUnit, stockError: v.stockError })),
     }));
   });
 }
@@ -165,7 +165,7 @@ export async function saveProduct(shopId: string, i: ProductInput): Promise<stri
 
       const mine = and(eq(variants.shopId, shopId), eq(variants.productId, product.id), active);
       // Locked, so an order being placed right now is either seen below or sees the change.
-      const current = await tx.select({ id: variants.id }).from(variants).where(mine).orderBy(asc(variants.id)).for("update");
+      const current = await tx.select({ id: variants.id, stockSku: variants.stockSku, stockUnit: variants.stockUnit }).from(variants).where(mine).orderBy(asc(variants.id)).for("update");
       const kept = i.variants.flatMap((v) => v.id ?? []);
       if (new Set(kept).size !== kept.length || kept.some((id) => !current.some((c) => c.id === id))) throw notFound("แบบสินค้านี้");
 
@@ -180,7 +180,11 @@ export async function saveProduct(shopId: string, i: ProductInput): Promise<stri
         if (unused.length > 0) await tx.delete(variants).where(and(mine, inArray(variants.id, unused)));
       }
       for (const [position, { id, ...v }] of i.variants.entries()) {
-        const row = { name: v.name.trim(), sku: v.sku.trim(), priceSatang: v.priceSatang, inStock: v.inStock, position };
+        const link = { stockSku: v.stockSku?.trim() || null, stockUnit: v.stockUnit?.trim() || null };
+        const before = current.find((c) => c.id === id);
+        // While a link stays the same, stock-app decides. A new link counts as sold out until stock-app has answered.
+        const same = link.stockSku !== null && before?.stockSku === link.stockSku && before.stockUnit === link.stockUnit;
+        const row = { name: v.name.trim(), sku: v.sku.trim(), priceSatang: v.priceSatang, position, ...link, ...(same ? {} : { inStock: link.stockSku === null && v.inStock, stockError: null }) };
         if (id) await tx.update(variants).set(row).where(and(mine, eq(variants.id, id)));
         else await tx.insert(variants).values({ shopId, productId: product.id, ...row });
       }
@@ -208,10 +212,13 @@ export async function setProductStatus(shopId: string, id: string, status: Produ
 }
 
 export async function setInStock(shopId: string, variantId: string, inStock: boolean): Promise<void> {
-  const rows = await withTx((tx) =>
-    tx.update(variants).set({ inStock }).where(and(eq(variants.shopId, shopId), eq(variants.id, variantId), active)).returning({ id: variants.id }),
-  );
-  if (rows.length === 0) throw notFound("แบบสินค้านี้");
+  await withTx(async (tx) => {
+    const mine = and(eq(variants.shopId, shopId), eq(variants.id, variantId), active);
+    const [variant] = await tx.select({ stockSku: variants.stockSku }).from(variants).where(mine).for("update");
+    if (!variant) throw notFound("แบบสินค้านี้");
+    if (variant.stockSku !== null) throw new UserError("FOLLOWS_STOCK", "แบบนี้มีของหรือหมดตาม stock-app แก้ยอดที่นั่น หรือเลิกจับคู่ก่อน");
+    await tx.update(variants).set({ inStock }).where(mine);
+  });
 }
 
 export type Category = { id: string; name: string };

@@ -13,6 +13,7 @@ import { addImage, removeImage, reorderImages, setLogo } from "@/services/images
 import { retryNotification, sendAlerts } from "@/services/notifications";
 import { cancelOrder, confirmOrder, getOrderLink, renewOrderLink, setShipping, shipOrder } from "@/services/order-admin";
 import { updateShop } from "@/services/shop";
+import { checkStockLinks, syncStock } from "@/services/stock";
 
 const id = z.uuid();
 const satang = z.int().min(0).max(1_000_000_000);
@@ -35,10 +36,16 @@ export const logoutAction = publicAction(nothing, async () => {
 
 // ---------- Orders ----------
 
-export const confirmOrderAction = staffAction(withShipping, confirmOrder);
+export const confirmOrderAction = staffAction(withShipping, async (staff, i) => {
+  await confirmOrder(staff, i);
+  after(syncStock);
+});
 export const setShippingAction = staffAction(withShipping, setShipping);
 export const shipOrderAction = staffAction(ref, shipOrder);
-export const cancelOrderAction = staffAction(ref.extend({ reason: z.string().max(500) }), cancelOrder);
+export const cancelOrderAction = staffAction(ref.extend({ reason: z.string().max(500) }), async (staff, i) => {
+  await cancelOrder(staff, i);
+  await syncStock(); // the page that follows then shows that the goods are back
+});
 export const orderLinkAction = staffAction(id, getOrderLink);
 export const renewLinkAction = staffAction(id, renewOrderLink);
 export const retryAlertAction = staffAction(id, async (staff, orderId) => {
@@ -48,17 +55,20 @@ export const retryAlertAction = staffAction(id, async (staff, orderId) => {
 
 // ---------- Products ----------
 
+const link = z.string().trim().max(60, "SKU หรือหน่วยในสต๊อกยาวเกินไป").nullable().transform((v) => v || null);
 const product = z.object({
   id: id.optional(),
   name: text(200, "ชื่อสินค้า"),
   description: z.string().max(5000, "รายละเอียดยาวเกินไป"),
   categoryId: id.nullable(),
   variants: z
-    .array(z.object({ id: id.optional(), name: text(100, "ชื่อแบบ"), sku: text(60, " SKU"), priceSatang: satang, inStock: z.boolean() }))
+    .array(z.object({ id: id.optional(), name: text(100, "ชื่อแบบ"), sku: text(60, " SKU"), priceSatang: satang, inStock: z.boolean(), stockSku: link, stockUnit: link }))
     .max(50, "ใส่ได้ไม่เกิน 50 แบบ"),
 });
 export const saveProductAction = staffAction(product, async (staff, input) => {
+  await checkStockLinks(input.variants);
   const productId = await saveProduct(staff.shopId, input);
+  if (input.variants.some((v) => v.stockSku)) await syncStock();
   return { id: productId, variants: (await getStaffProduct(staff.shopId, productId))?.variants ?? [] };
 });
 export const setStatusAction = staffAction(z.object({ id, status: z.enum(["draft", "published", "archived"]) }), (staff, i) => setProductStatus(staff.shopId, i.id, i.status));

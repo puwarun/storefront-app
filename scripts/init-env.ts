@@ -22,6 +22,10 @@ ORDER_LIMIT_PER_HOUR=30
 SMTP_USER=
 SMTP_APP_PASSWORD=
 NOTIFY_TO=
+
+# เชื่อมกับ stock-app ดูวิธีใน README เว้นว่างได้
+STOCK_URL=
+STOCK_KEY=
 `,
     { flag: "wx", mode: 0o600 },
   );

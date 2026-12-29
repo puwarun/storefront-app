@@ -5,7 +5,7 @@ import { ItemTable, thaiTime, Totals } from "@/components/order-parts";
 import { formatBaht } from "@/domain/money";
 import { STATUS_LABEL } from "@/domain/order-status";
 import { requireStaff } from "@/lib/request";
-import { getOrder, type OrderEvent } from "@/services/order-admin";
+import { getOrder, type OrderEvent, type StaffOrder } from "@/services/order-admin";
 import { OrderActions } from "./order-actions";
 
 export const metadata: Metadata = { title: "รายละเอียดออเดอร์" };
@@ -24,6 +24,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         <div>
           <ItemTable items={order.items} sku />
           <Totals itemsSatang={order.itemsSatang} shippingSatang={order.status === "new" ? null : order.shippingSatang} />
+          {order.status !== "new" && order.stockState && (
+            <p className={`mt-4 ${order.stockError ? "note note-warn" : ""}`}>
+              {STOCK[order.stockState]}{order.stockError && ` ระบบจะลองใหม่ให้เอง (${order.stockError})`}
+            </p>
+          )}
           <section className="mt-8">
             <h2 className="font-bold">จัดส่งถึง</h2>
             <p className="break-words">{recipient.name}</p>
@@ -49,6 +54,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   );
 }
 
+const STOCK: Record<NonNullable<StaffOrder["stockState"]>, string> = {
+  taking: "กำลังตรวจสต๊อก", taken: "ตัดสต๊อกแล้ว", returning: "กำลังคืนสต๊อก", returned: "คืนสต๊อกแล้ว",
+};
+
 const EVENT: Record<OrderEvent["kind"], string> = {
   placed: "สั่งซื้อ", edited: "แก้ออเดอร์", confirmed: "รับเรื่อง", shipping_changed: "แก้ค่าส่ง", shipped: "ส่งแล้ว", cancelled: "ยกเลิก", link_renewed: "ออกลิงก์ใหม่",
 };
@@ -56,7 +65,7 @@ const EVENT: Record<OrderEvent["kind"], string> = {
 type Before = { items: { productName: string; variantName: string; quantity: number }[]; itemsSatang: number; recipient: { name: string; phone: string; address: string } };
 
 function Detail({ event: { kind, detail } }: { event: OrderEvent }) {
-  if (kind === "confirmed") return <p>ค่าส่ง {formatBaht(Number(detail.shippingSatang))}</p>;
+  if (kind === "confirmed") return <p>ค่าส่ง {formatBaht(Number(detail.shippingSatang))}{detail.stockDoc ? `, ตัดสต๊อก ${String(detail.stockDoc)}` : ""}</p>;
   if (kind === "shipping_changed") return <p>จาก {formatBaht(Number(detail.from))} เป็น {formatBaht(Number(detail.to))}</p>;
   if (kind === "cancelled" && detail.reason) return <p className="break-words">เหตุผล: {String(detail.reason)}</p>;
   if (kind !== "edited") return null;
