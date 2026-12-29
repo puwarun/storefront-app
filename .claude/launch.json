@@ -1,6 +1,6 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "storefront", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev"], "port": 3400, "url": "http://127.0.0.1:3400" }
+    { "name": "storefront-app", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev"], "port": 3400, "url": "http://127.0.0.1:3400" }
   ]
 }

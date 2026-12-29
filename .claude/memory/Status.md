@@ -1,4 +1,6 @@
-# Status: storefront
+# Status: storefront-app
+
+The project was renamed on 2026-12-29. The database, its user and the Docker project keep the name `storefront` on purpose: a new name would start an empty database.
 
 Updated 2026-12-26. Evidence: ESTABLISHED for what tests cover, UNKNOWN for real Gmail delivery.
 
