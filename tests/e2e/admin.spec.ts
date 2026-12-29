@@ -58,7 +58,7 @@ test("เพิ่มสินค้าพร้อมรูป → ดูตั
   await page.getByLabel("ชื่อสินค้า").fill("กะปิ");
   await page.getByLabel("รายละเอียด").fill("บรรทัดหนึ่ง\n<b>บรรทัดสอง</b>");
   await page.getByLabel("ชื่อแบบ").fill("กระปุก");
-  await page.getByLabel("SKU").fill("KAPI-1");
+  await page.getByLabel("SKU", { exact: true }).fill("KAPI-1");
   await page.getByLabel("ราคา (บาท)").fill("1,250.50");
   await page.getByRole("button", { name: "บันทึกสินค้า" }).click();
   await expect(page.getByText("ร่าง", { exact: true })).toBeVisible();
