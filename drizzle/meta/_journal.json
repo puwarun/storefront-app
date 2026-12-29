@@ -15,6 +15,13 @@
       "when": 1798516744470,
       "tag": "0001_stock_link",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798517415617,
+      "tag": "0002_stock_seq",
+      "breakpoints": true
     }
   ]
 }

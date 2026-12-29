@@ -35,8 +35,8 @@ export function stockFromEnv() {
   }
   return {
     levels: async (items: StockItem[]) => (await post<{ items: StockLevel[] }>("/api/shop/stock", { items })).items,
-    issue: (i: { ref: string; number: string; lines: (StockItem & { qty: number })[] }) => post<{ docNo: string }>("/api/shop/issue", i),
-    giveBack: (i: { ref: string; reason: string; final: boolean }) => post<{ docNo: string | null }>("/api/shop/return", i),
+    issue: (i: { ref: string; seq: number; number: string; lines: (StockItem & { qty: number })[] }) => post<{ docNo: string }>("/api/shop/issue", i),
+    giveBack: (i: { ref: string; seq: number; reason: string; final: boolean }) => post<{ docNo: string | null }>("/api/shop/return", i),
   };
 }
 export type Stock = NonNullable<ReturnType<typeof stockFromEnv>>;

@@ -123,7 +123,7 @@ export const variants = pgTable(
   ],
 );
 
-export type StockState = "taking" | "taken" | "returning" | "returned";
+export type StockState = "taking" | "taken" | "returning" | "returned" | "stuck";
 export const orders = pgTable(
   "orders",
   {
@@ -141,8 +141,10 @@ export const orders = pgTable(
     note: text("note").notNull().default(""),
     shippingSatang: integer("shipping_satang").notNull().default(0),
     placedAt: at("placed_at").notNull().defaultNow(),
-    /** What this order holds in stock-app. "taking" is saved before asking, so a lost answer is always followed up. */
+    /** What this order holds in stock-app. "taking" is saved before asking, so a lost answer is always followed up. "stuck" needs a person. */
     stockState: text("stock_state").$type<StockState>(),
+    /** Rises with every request about this order, so stock-app can refuse one that arrives late. */
+    stockSeq: integer("stock_seq").notNull().default(0),
     stockError: text("stock_error"),
     stockTryAt: at("stock_try_at"),
   },
@@ -152,7 +154,7 @@ export const orders = pgTable(
     unique("orders_shop_id_key").on(t.shopId, t.idempotencyKey),
     index("orders_list").on(t.shopId, t.status, t.placedAt),
     check("orders_shipping", sql`${t.shippingSatang} >= 0`),
-    check("orders_stock_state", sql`${t.stockState} in ('taking', 'taken', 'returning', 'returned')`),
+    check("orders_stock_state", sql`${t.stockState} in ('taking', 'taken', 'returning', 'returned', 'stuck')`),
     index("orders_stock_due").on(t.stockTryAt).where(sql`${t.stockState} in ('taking', 'returning')`),
   ],
 );

@@ -9,7 +9,7 @@ import { UserError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
 import { orderPath, orderToken } from "@/lib/order-link";
 import { loadItems, recipientOf, sumItems, type CustomerOrder } from "./orders";
-import { givingBack, linkedLines, requireStock, taking } from "./stock";
+import { givingBack, linkedLines, requireStock, returnDue, taking } from "./stock";
 
 export type OrderRow = {
   id: string;
@@ -21,6 +21,7 @@ export type OrderRow = {
   pieces: number;
   placedAt: Date;
   alertFailed: boolean;
+  stockStuck: boolean;
 };
 export type OrderEvent = { kind: (typeof orderEvents.$inferSelect)["kind"]; actorName: string | null; detail: Record<string, unknown>; at: Date };
 export type StaffOrder = CustomerOrder & { events: OrderEvent[]; alertFailed: boolean; stockState: StockState | null; stockError: string | null };
@@ -45,6 +46,7 @@ export async function listOrders(
         totalSatang: sql<number>`(${orders.shippingSatang} + sum(${orderItems.priceSatang}::bigint * ${orderItems.quantity}))`.mapWith(Number),
         pieces: sql<number>`sum(${orderItems.quantity})`.mapWith(Number),
         alertFailed,
+        stockStuck: sql<boolean>`coalesce(${orders.stockState} = 'stuck', false)`,
       })
       .from(orders)
       .innerJoin(orderItems, and(eq(orderItems.shopId, orders.shopId), eq(orderItems.orderId, orders.id)))
@@ -130,17 +132,33 @@ export async function confirmOrder(staff: Staff, i: Ref & { shippingSatang: numb
   const take = await withTx(async (tx) => {
     const order = await lockForStaff(tx, staff, i, moving("confirmed"));
     if (order.stockState === "returning") throw new UserError("STOCK_BUSY", "กำลังคืนสต๊อกจากการรับเรื่องครั้งก่อน รอสักครู่แล้วลองใหม่");
+    if (order.stockState === "stuck") throw new UserError("STOCK_STUCK", `คืนสต๊อกจากการรับเรื่องครั้งก่อนไม่ได้ (${order.stockError}) ตรวจใน stock-app แล้วกดลองคืนอีกครั้ง หรือยกเลิกแล้วให้ลูกค้าสั่งใหม่`);
     const lines = await linkedLines(tx, staff.shopId, order.id);
-    if (lines.length === 0) return null;
+    const mine = and(eq(orders.shopId, staff.shopId), eq(orders.id, order.id));
+    if (lines.length === 0) {
+      if (order.stockState !== "taking") return null;
+      // Nothing to take any more, but an earlier try may have taken something.
+      await tx.update(orders).set(givingBack(order)).where(mine);
+      return "settle-first";
+    }
     const stock = requireStock();
-    await tx.update(orders).set(taking()).where(and(eq(orders.shopId, staff.shopId), eq(orders.id, order.id)));
-    return () => stock.issue({ ref: order.id, number: order.number, lines });
+    const next = taking(order);
+    await tx.update(orders).set(next).where(mine);
+    return { seq: next.stockSeq, ask: () => stock.issue({ ref: order.id, seq: next.stockSeq, number: order.number, lines }) };
   });
-  const doc = await take?.();
-  await change(staff, i, "confirmed", moving("confirmed"), () => ({
-    set: { status: "confirmed", shippingSatang: i.shippingSatang, ...(doc && { stockState: "taken" as const, stockError: null, stockTryAt: null }) },
-    detail: { shippingSatang: i.shippingSatang, ...(doc && { stockDoc: doc.docNo }) },
-  }));
+  if (take === "settle-first") {
+    await returnDue();
+    return confirmOrder(staff, i);
+  }
+  const doc = await take?.ask();
+  await change(staff, i, "confirmed", moving("confirmed"), (order) => {
+    // Someone else asked after us, or the goods went back while we waited.
+    if (take && (order.stockState !== "taking" || order.stockSeq !== take.seq)) throw new UserError("STOCK_BUSY", "ออเดอร์นี้กำลังถูกรับเรื่องจากอีกหน้าจอ รีเฟรชแล้วตรวจอีกครั้ง");
+    return {
+      set: { status: "confirmed", shippingSatang: i.shippingSatang, ...(doc && { stockState: "taken" as const, stockError: null, stockTryAt: null }) },
+      detail: { shippingSatang: i.shippingSatang, ...(doc && { stockDoc: doc.docNo }) },
+    };
+  });
 }
 
 export const setShipping = (staff: Staff, i: Ref & { shippingSatang: number }): Promise<void> =>

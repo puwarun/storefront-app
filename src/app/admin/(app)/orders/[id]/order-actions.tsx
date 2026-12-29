@@ -5,9 +5,9 @@ import { Message } from "@/components/message";
 import { useAction } from "@/components/use-action";
 import { formatBaht, parseBaht } from "@/domain/money";
 import type { OrderStatus } from "@/domain/order-status";
-import { cancelOrderAction, confirmOrderAction, orderLinkAction, renewLinkAction, retryAlertAction, setShippingAction, shipOrderAction } from "../../../actions";
+import { cancelOrderAction, confirmOrderAction, orderLinkAction, renewLinkAction, resolveStockAction, retryAlertAction, setShippingAction, shipOrderAction } from "../../../actions";
 
-type Props = { order: { id: string; version: number; status: OrderStatus; itemsSatang: number; shippingSatang: number; alertFailed: boolean } };
+type Props = { order: { id: string; version: number; status: OrderStatus; itemsSatang: number; shippingSatang: number; alertFailed: boolean; stockStuck: string | null } };
 
 function readBaht(text: string): number | null {
   try {
@@ -70,6 +70,15 @@ export function OrderActions({ order }: Props) {
               )}
             </>
           )}
+        </section>
+      )}
+      {order.stockStuck !== null && (
+        <section className="note note-error grid gap-3">
+          <p className="font-semibold">คืนสต๊อกอัตโนมัติไม่ได้</p>
+          <p>{order.stockStuck}</p>
+          <p>ตรวจยอดใน stock-app ก่อน ถ้าของถูกนับหรือคืนไปแล้ว ไม่ต้องคืนซ้ำ</p>
+          <button className="btn btn-quiet" disabled={busy} onClick={() => run(() => resolveStockAction({ id: order.id, how: "retry" }))}>ลองคืนอีกครั้ง</button>
+          {order.status === "cancelled" && <button className="btn btn-quiet" disabled={busy} onClick={() => run(() => resolveStockAction({ id: order.id, how: "settled" }))}>จัดการใน stock-app แล้ว</button>}
         </section>
       )}
       {order.alertFailed && (

@@ -24,7 +24,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         <div>
           <ItemTable items={order.items} sku />
           <Totals itemsSatang={order.itemsSatang} shippingSatang={order.status === "new" ? null : order.shippingSatang} />
-          {order.status !== "new" && order.stockState && (
+          {order.stockState && order.stockState !== "stuck" && (order.status !== "new" || order.stockError) && (
             <p className={`mt-4 ${order.stockError ? "note note-warn" : ""}`}>
               {STOCK[order.stockState]}{order.stockError && ` ระบบจะลองใหม่ให้เอง (${order.stockError})`}
             </p>
@@ -48,14 +48,14 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             </ul>
           </section>
         </div>
-        <OrderActions key={order.status} order={{ id: order.id, version: order.version, status: order.status, itemsSatang: order.itemsSatang, shippingSatang: order.shippingSatang, alertFailed: order.alertFailed }} />
+        <OrderActions key={order.status} order={{ id: order.id, version: order.version, status: order.status, itemsSatang: order.itemsSatang, shippingSatang: order.shippingSatang, alertFailed: order.alertFailed, stockStuck: order.stockState === "stuck" ? order.stockError ?? "" : null }} />
       </div>
     </>
   );
 }
 
 const STOCK: Record<NonNullable<StaffOrder["stockState"]>, string> = {
-  taking: "กำลังตรวจสต๊อก", taken: "ตัดสต๊อกแล้ว", returning: "กำลังคืนสต๊อก", returned: "คืนสต๊อกแล้ว",
+  taking: "กำลังตรวจสต๊อก", taken: "ตัดสต๊อกแล้ว", returning: "กำลังคืนสต๊อก", returned: "คืนสต๊อกแล้ว", stuck: "ยังไม่ได้คืนสต๊อก",
 };
 
 const EVENT: Record<OrderEvent["kind"], string> = {

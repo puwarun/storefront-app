@@ -5,9 +5,9 @@ import type { Staff } from "@/auth/session";
 import { withTx } from "@/db/client";
 import { orders, variants } from "@/db/schema";
 import { getStaffProduct, saveProduct, setInStock } from "@/services/catalog";
-import { cancelOrder, confirmOrder, getOrder, shipOrder } from "@/services/order-admin";
+import { cancelOrder, confirmOrder, getOrder, listOrders, shipOrder } from "@/services/order-admin";
 import { cancelByCustomer, editOrder, placeOrder } from "@/services/orders";
-import { checkStockLinks, returnDue, syncStock } from "@/services/stock";
+import { checkStockLinks, resolveStuck, returnDue, syncStock } from "@/services/stock";
 import { FAKE_STOCK, fakeStock } from "../fake-stock";
 import { resetDb, seedProduct, seedShop } from "./helpers";
 
@@ -50,7 +50,7 @@ const cancel = (id: string, version: number) => cancelOrder(staff, { id, version
 test("รับเรื่องตัดสต๊อกตามที่จับคู่ และประวัติบอกเลขเอกสาร", async () => {
   const o = await place(3);
   await confirm(o.id);
-  expect(stock.calls.at(-1)).toEqual({ path: "/api/shop/issue", body: { ref: o.id, number: o.number, lines: [{ sku: "SKU-A", unit: "ขวด", qty: 3 }] } });
+  expect(stock.calls.at(-1)).toEqual({ path: "/api/shop/issue", body: { ref: o.id, seq: 1, number: o.number, lines: [{ sku: "SKU-A", unit: "ขวด", qty: 3 }] } });
   expect(stock.have["SKU-A/ขวด"]).toBe(7);
   const order = (await getOrder(staff.shopId, o.id))!;
   expect(order).toMatchObject({ status: "confirmed", stockState: "taken" });
@@ -189,6 +189,49 @@ test("บันทึกสินค้า: เก็บการจับคู
   await expect(checkStockLinks([{ stockSku: "NOPE", stockUnit: "ขวด" }])).rejects.toMatchObject({ message: expect.stringContaining("NOPE") });
   await expect(checkStockLinks([{ stockSku: "SKU-A", stockUnit: null }])).rejects.toMatchObject({ code: "HALF_LINK" });
   await checkStockLinks([{ stockSku: "SKU-A", stockUnit: "ขวด" }, { stockSku: null, stockUnit: null }]);
+});
+
+test("stock ไม่ยอมให้คืนเพราะนับไปแล้ว: หยุดลอง ขึ้นเตือน แล้วร้านตัดสินใจ", async () => {
+  const stuck = async () => {
+    const o = await place(2);
+    await confirm(o.id);
+    await cancel(o.id, 2);
+    await returnDue();
+    return o.id;
+  };
+  stock.flags.refuseReturns = true;
+  const [a, b] = [await stuck(), await stuck()];
+  const calls = stock.calls.length;
+  await returnDue(later(60));
+  expect(stock.calls).toHaveLength(calls);
+  expect(await row(a)).toMatchObject({ stockState: "stuck", stockError: expect.stringContaining("ผลนับ") });
+  expect((await listOrders(staff.shopId, {})).orders.map((o) => o.stockStuck)).toEqual([true, true]);
+  await resolveStuck(staff, { id: a, how: "settled" });
+  expect(await row(a)).toMatchObject({ stockState: "returned", stockError: null });
+  await expect(resolveStuck(staff, { id: a, how: "retry" })).rejects.toMatchObject({ code: "STALE" });
+  stock.flags.refuseReturns = false;
+  await resolveStuck(staff, { id: b, how: "retry" });
+  await returnDue();
+  expect([(await row(b)).stockState, stock.have["SKU-A/ขวด"]]).toEqual(["returned", 8]);
+});
+
+test("รับเรื่องไม่สำเร็จแล้วเลิกจับคู่: คืนของเก่าก่อน แล้วรับเรื่องได้", async () => {
+  const o = await place(4);
+  stock.flags.loseAnswers = true;
+  await expect(confirm(o.id)).rejects.toMatchObject({ code: "STOCK_DOWN" });
+  stock.flags.loseAnswers = false;
+  await link(ids[0]!, null, null);
+  await confirm(o.id);
+  expect(await row(o.id)).toMatchObject({ status: "confirmed", stockState: null });
+  expect(stock.have["SKU-A/ขวด"]).toBe(10);
+});
+
+test("คู่ที่บันทึกไว้แล้วมีปัญหา ยังแก้ราคาได้", async () => {
+  const broken = { stockSku: "GONE", stockUnit: "ขวด" };
+  await checkStockLinks([broken], [broken]);
+  process.env.STOCK_KEY = "wrong";
+  await checkStockLinks([broken], [broken]);
+  await expect(checkStockLinks([broken])).rejects.toMatchObject({ code: "BAD_KEY" });
 });
 
 test("กุญแจผิดบอกเหตุผล และไม่หลุดในข้อความ", async () => {

@@ -67,6 +67,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   <span className="block truncate">{o.recipientName}</span>
                   <span className="text-soft">{o.pieces} ชิ้น, {thaiTime(o.placedAt)}</span>
                   {o.alertFailed && <span className="block font-semibold text-chili">แจ้งเตือนไม่สำเร็จ</span>}
+                  {o.stockStuck && <span className="block font-semibold text-chili">ยังไม่ได้คืนสต๊อก</span>}
                 </span>
                 <span className="order-4 self-start justify-self-end sm:order-none sm:justify-self-start"><Status status={o.status} /></span>
                 <span className="text-right font-bold tabular-nums">{formatBaht(o.totalSatang)}</span>

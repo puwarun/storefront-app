@@ -13,7 +13,7 @@ import { addImage, removeImage, reorderImages, setLogo } from "@/services/images
 import { retryNotification, sendAlerts } from "@/services/notifications";
 import { cancelOrder, confirmOrder, getOrderLink, renewOrderLink, setShipping, shipOrder } from "@/services/order-admin";
 import { updateShop } from "@/services/shop";
-import { checkStockLinks, syncStock } from "@/services/stock";
+import { checkStockLinks, resolveStuck, syncStock } from "@/services/stock";
 
 const id = z.uuid();
 const satang = z.int().min(0).max(1_000_000_000);
@@ -46,6 +46,10 @@ export const cancelOrderAction = staffAction(ref.extend({ reason: z.string().max
   await cancelOrder(staff, i);
   await syncStock(); // the page that follows then shows that the goods are back
 });
+export const resolveStockAction = staffAction(z.object({ id, how: z.enum(["retry", "settled"]) }), async (staff, i) => {
+  await resolveStuck(staff, i);
+  if (i.how === "retry") await syncStock();
+});
 export const orderLinkAction = staffAction(id, getOrderLink);
 export const renewLinkAction = staffAction(id, renewOrderLink);
 export const retryAlertAction = staffAction(id, async (staff, orderId) => {
@@ -66,7 +70,7 @@ const product = z.object({
     .max(50, "ใส่ได้ไม่เกิน 50 แบบ"),
 });
 export const saveProductAction = staffAction(product, async (staff, input) => {
-  await checkStockLinks(input.variants);
+  await checkStockLinks(input.variants, input.id ? (await getStaffProduct(staff.shopId, input.id))?.variants : []);
   const productId = await saveProduct(staff.shopId, input);
   if (input.variants.some((v) => v.stockSku)) await syncStock();
   return { id: productId, variants: (await getStaffProduct(staff.shopId, productId))?.variants ?? [] };

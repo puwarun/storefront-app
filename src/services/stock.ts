@@ -1,5 +1,6 @@
 // Keeps this shop and stock-app in step. Design: docs/superpowers/specs/2026-12-29-stock-link-design.md
 import { and, asc, eq, inArray, isNotNull, isNull, lte } from "drizzle-orm";
+import type { Staff } from "@/auth/session";
 import { withTx, type Tx } from "@/db/client";
 import { orderItems, orders, variants } from "@/db/schema";
 import { UserError } from "@/lib/errors";
@@ -9,6 +10,9 @@ const MINUTE = 60_000;
 /** Longer than any request to stock-app can take. */
 const GIVE_UP_AFTER = 2 * MINUTE;
 const CHUNK = 500;
+
+/** Refusals that waiting will not change: the goods were counted since, or partly returned by hand. */
+const NEEDS_PERSON = new Set(["BEFORE_COUNT", "HAS_RETURNS"]);
 
 export type StockLink = { stockSku: string | null; stockUnit: string | null };
 export type StockLine = { sku: string; unit: string; qty: number };
@@ -31,7 +35,7 @@ export async function linkedLines(tx: Tx, shopId: string, orderId: string): Prom
 }
 
 /** Saved before stock-app is asked: if the answer is lost, returnDue follows up. */
-export const taking = () => ({ stockState: "taking" as const, stockError: null, stockTryAt: new Date(Date.now() + GIVE_UP_AFTER) });
+export const taking = (order: { stockSeq: number }) => ({ stockState: "taking" as const, stockSeq: order.stockSeq + 1, stockError: null, stockTryAt: new Date(Date.now() + GIVE_UP_AFTER) });
 
 /** For any cancellation. Does nothing to an order that never touched stock-app. */
 export const givingBack = (order: { stockState: string | null }) =>
@@ -44,8 +48,8 @@ async function claim(now: Date) {
       .where(and(inArray(orders.stockState, ["taking", "returning"]), lte(orders.stockTryAt, now)))
       .orderBy(asc(orders.stockTryAt)).limit(1).for("update", { skipLocked: true });
     if (!order) return null;
-    await tx.update(orders).set({ stockState: "returning", stockTryAt: new Date(now.getTime() + MINUTE) }).where(eq(orders.id, order.id));
-    return order;
+    await tx.update(orders).set({ stockState: "returning", stockSeq: order.stockSeq + 1, stockTryAt: new Date(now.getTime() + MINUTE) }).where(eq(orders.id, order.id));
+    return { ...order, stockSeq: order.stockSeq + 1 };
   });
 }
 
@@ -58,10 +62,10 @@ export async function returnDue(now = new Date()): Promise<void> {
     const isNew = order.status === "new";
     const settle = (set: Partial<typeof orders.$inferInsert>) => withTx((tx) => tx.update(orders).set(set).where(and(eq(orders.id, order.id), eq(orders.stockState, "returning"))));
     try {
-      await stock.giveBack({ ref: order.id, reason: isNew ? `ออเดอร์ ${order.number} รับเรื่องไม่สำเร็จ` : `ยกเลิกออเดอร์ ${order.number}`, final: !isNew });
+      await stock.giveBack({ ref: order.id, seq: order.stockSeq, reason: order.status === "cancelled" ? `ยกเลิกออเดอร์ ${order.number}` : `ออเดอร์ ${order.number} รับเรื่องไม่สำเร็จ`, final: !isNew });
     } catch (error) {
       if (!(error instanceof UserError)) throw error;
-      await settle({ stockError: error.message });
+      await settle({ stockError: error.message, ...(NEEDS_PERSON.has(error.code) && { stockState: "stuck", stockTryAt: null }) });
       if (error.code === "STOCK_DOWN") return; // the rest would only wait for the same silence
       continue;
     }
@@ -73,6 +77,15 @@ export async function returnDue(now = new Date()): Promise<void> {
       await tx.update(orders).set(again ? { stockTryAt: now } : { stockState: isNew ? null : "returned", stockError: null, stockTryAt: null }).where(eq(orders.id, order.id));
     });
   }
+}
+
+/** After someone has looked in stock-app: try the return again, or record that they settled it there themselves. */
+export async function resolveStuck(staff: Staff, i: { id: string; how: "retry" | "settled" }): Promise<void> {
+  const set = i.how === "retry" ? { stockState: "returning" as const, stockTryAt: new Date() } : { stockState: "returned" as const, stockError: null, stockTryAt: null };
+  // An open order is never "settled": accepting it would then find the old issue still in force.
+  const allowed = and(eq(orders.shopId, staff.shopId), eq(orders.id, i.id), eq(orders.stockState, "stuck"), i.how === "settled" ? eq(orders.status, "cancelled") : undefined);
+  const rows = await withTx((tx) => tx.update(orders).set(set).where(allowed).returning({ id: orders.id }));
+  if (rows.length === 0) throw new UserError("STALE", "ออเดอร์นี้เพิ่งถูกจัดการจากอีกหน้าจอ รีเฟรชแล้วตรวจอีกครั้ง");
 }
 
 /** In stock means one whole unit can be sold now. Without an answer, what we knew last stays. */
@@ -115,10 +128,10 @@ export async function syncStock(): Promise<void> {
   }
 }
 
-/** Refuses a link stock-app does not know. When it cannot be asked, the next sync reports the problem on the product. */
-export async function checkStockLinks(list: StockLink[]): Promise<void> {
+/** Refuses a link stock-app does not know. Links already saved are not asked about: trouble with them must not block a price change. When it cannot be asked, the next sync reports the problem on the product. */
+export async function checkStockLinks(list: StockLink[], before: StockLink[] = []): Promise<void> {
   if (list.some((v) => !v.stockSku !== !v.stockUnit)) throw new UserError("HALF_LINK", "การจับคู่สต๊อกต้องใส่ทั้ง SKU และหน่วย หรือเว้นว่างทั้งคู่");
-  const items = list.flatMap((v) => (v.stockSku ? [{ sku: v.stockSku, unit: v.stockUnit! }] : []));
+  const items = list.flatMap((v) => (v.stockSku && !before.some((b) => b.stockSku === v.stockSku && b.stockUnit === v.stockUnit) ? [{ sku: v.stockSku, unit: v.stockUnit! }] : []));
   const stock = stockFromEnv();
   if (items.length === 0 || !stock) return;
   let levels: StockLevel[];

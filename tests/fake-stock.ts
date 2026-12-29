@@ -9,7 +9,8 @@ export async function fakeStock(have: Record<string, number>) {
   const closed = new Set<string>();
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   /** Answer 500 after doing the work, as when the connection drops on the way back. */
-  const flags = { loseAnswers: false };
+  const flags = { loseAnswers: false, refuseReturns: false };
+  const lastSeq = new Map<string, number>();
   const move = (lines: Line[], sign: 1 | -1) => lines.forEach((l) => { have[`${l.sku}/${l.unit}`]! += sign * l.qty; });
 
   function handle(path: string, body: Record<string, unknown>): [number, unknown] {
@@ -20,8 +21,12 @@ export async function fakeStock(have: Record<string, number>) {
         return available === undefined ? { sku, unit, error: `ไม่พบ SKU ${sku} ในระบบสต๊อก` } : { sku, unit, name: sku, available };
       }) }];
     }
+    const seq = body.seq as number;
+    if (!(seq >= (lastSeq.get(ref) ?? 1))) return [409, { code: "OUT_OF_ORDER", message: "มีคำขอที่ใหม่กว่า" }];
     const mine = taken.get(ref) ?? [];
     if (path === "/api/shop/return") {
+      if (mine.length && flags.refuseReturns) return [409, { code: "BEFORE_COUNT", message: "มีผลนับที่อนุมัติแล้วหลังเวลานี้" }];
+      lastSeq.set(ref, seq);
       move(mine, 1);
       taken.delete(ref);
       if (body.final) closed.add(ref);
@@ -37,6 +42,7 @@ export async function fakeStock(have: Record<string, number>) {
     }
     move(lines, -1);
     taken.set(ref, lines);
+    lastSeq.set(ref, seq);
     return [200, { docNo: "IS26-00001" }];
   }
 
