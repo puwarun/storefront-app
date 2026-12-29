@@ -5,8 +5,9 @@ import { addLine, setQuantity, type CartLine } from "@/cart/store";
 import { useQuote } from "@/cart/use-quote";
 import { Photo } from "@/components/photo";
 import { Quantity } from "@/components/quantity";
-import { orderable, QuoteChanges } from "@/components/quote-changes";
+import { hasChanges, orderable, QuoteChanges } from "@/components/quote-changes";
 import { readRecipient, RecipientFields } from "@/components/recipient-fields";
+import { StockShort } from "@/components/stock-short";
 import { formatBaht } from "@/domain/money";
 import type { VariantHit } from "@/services/catalog";
 import type { CustomerOrder, Quote } from "@/services/orders";
@@ -23,6 +24,8 @@ export function OrderEditor({ order, token, onDone }: { order: CustomerOrder; to
   const ordered = new Map(order.items.map((i) => [i.variantId, i]));
   const priced = new Map(quote?.lines.map((l) => [l.variantId, l]));
   const usable = lines.filter((l) => priced.get(l.variantId)?.available);
+  const maxOf = (l: CartLine) => priced.get(l.variantId)?.max ?? null;
+  const isShort = (l: CartLine) => maxOf(l) !== null && l.quantity > maxOf(l)!;
   const total = usable.reduce((sum, l) => sum + priced.get(l.variantId)!.priceSatang * l.quantity, 0);
   const remove = (id: string) => setLines((all) => all.filter((l) => l.variantId !== id));
 
@@ -39,7 +42,7 @@ export function OrderEditor({ order, token, onDone }: { order: CustomerOrder; to
       if (result.ok && result.data.status === "ok") return onDone();
       if (result.ok && result.data.status === "changed") {
         const now = result.data.quote;
-        setChange({ before: quote!, now });
+        setChange(hasChanges(quote!, now) ? { before: quote!, now } : null);
         setQuote(orderable(now));
         const keep = new Set(orderable(now).lines.map((l) => l.variantId));
         setLines((all) => all.filter((l) => keep.has(l.variantId)));
@@ -77,6 +80,7 @@ export function OrderEditor({ order, token, onDone }: { order: CustomerOrder; to
               ) : (
                 <div className="mt-2"><Quantity value={quantity} of={name} onRemove={() => remove(variantId)} onChange={(n) => setLines((all) => setQuantity(all, variantId, n))} /></div>
               )}
+              {!gone && isShort({ variantId, quantity }) && <StockShort max={now!.max!} of={name} onFix={(n) => setLines((all) => setQuantity(all, variantId, n))} />}
             </li>
           );
         })}
@@ -96,7 +100,7 @@ export function OrderEditor({ order, token, onDone }: { order: CustomerOrder; to
         {lines.length > 0 && usable.length === 0 && quote && fresh && <p>ไม่เหลือสินค้าที่สั่งได้ เพิ่มสินค้าอื่น หรือกลับไปยกเลิกออเดอร์</p>}
         {lines.length === 0 && <p>ออเดอร์ต้องมีสินค้าอย่างน้อยหนึ่งรายการ ถ้าไม่ต้องการแล้ว กลับไปกดยกเลิกออเดอร์</p>}
         <div className="flex flex-wrap gap-3">
-          <button className="btn btn-main" disabled={saving || !fresh || usable.length === 0}>{saving ? "กำลังบันทึก…" : "บันทึกการแก้ไข"}</button>
+          <button className="btn btn-main" disabled={saving || !fresh || usable.length === 0 || usable.some(isShort)}>{saving ? "กำลังบันทึก…" : "บันทึกการแก้ไข"}</button>
           <button type="button" className="btn btn-quiet" disabled={saving} onClick={() => onDone()}>ไม่แก้แล้ว</button>
         </div>
       </form>

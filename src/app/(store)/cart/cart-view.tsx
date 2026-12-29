@@ -8,6 +8,7 @@ import { useQuote } from "@/cart/use-quote";
 import { Totals } from "@/components/order-parts";
 import { Photo } from "@/components/photo";
 import { Quantity } from "@/components/quantity";
+import { StockShort } from "@/components/stock-short";
 import { formatBaht } from "@/domain/money";
 
 export function EmptyCart() {
@@ -44,6 +45,8 @@ export function CartView() {
   const quantityOf = new Map(cart.map((l) => [l.variantId, l.quantity]));
   const lines = quote.lines.filter((l) => quantityOf.has(l.variantId)).map((l) => ({ ...l, quantity: quantityOf.get(l.variantId)! }));
   const soldOut = lines.filter((l) => !l.available);
+  // The last answer may be a moment old: a quantity already brought down to its limit no longer counts.
+  const isShort = (l: (typeof lines)[number]) => l.available && l.max !== null && l.quantity > l.max;
   const total = lines.filter((l) => l.available).reduce((sum, l) => sum + l.priceSatang * l.quantity, 0);
   const remove = (ids: string[]) => updateCart((all) => all.filter((l) => !ids.includes(l.variantId)));
 
@@ -67,6 +70,7 @@ export function CartView() {
               ) : (
                 <p className="mt-2 font-semibold text-chili">ของหมด ไม่คิดในยอดนี้</p>
               )}
+              {isShort(l) && <StockShort max={l.max!} of={l.productName} onFix={(n) => updateCart((all) => setQuantity(all, l.variantId, n))} />}
             </div>
           </li>
         ))}
@@ -75,6 +79,8 @@ export function CartView() {
       <div className="mt-6 flex justify-end">
         {soldOut.length > 0 ? (
           <button className="btn btn-main w-full sm:w-auto" onClick={() => remove(soldOut.map((l) => l.variantId))}>เอาของหมดออก {soldOut.length} รายการ</button>
+        ) : lines.some(isShort) ? (
+          <p className="font-semibold">ลดจำนวนสินค้าที่เหลือไม่พอก่อน แล้วจึงกรอกข้อมูลจัดส่งได้</p>
         ) : (
           <Link href="/checkout" className="btn btn-main w-full sm:w-auto">กรอกข้อมูลจัดส่ง</Link>
         )}

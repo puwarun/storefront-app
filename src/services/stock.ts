@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import type { Staff } from "@/auth/session";
 import { withTx, type Tx } from "@/db/client";
 import { orderItems, orders, variants } from "@/db/schema";
+import { overLimits } from "@/domain/stock-limits";
 import { UserError } from "@/lib/errors";
 import { stockFromEnv, type Stock, type StockLevel } from "@/lib/stock-client";
 
@@ -32,6 +33,35 @@ export async function linkedLines(tx: Tx, shopId: string, orderId: string): Prom
     .where(and(eq(orderItems.shopId, shopId), eq(orderItems.orderId, orderId), isNotNull(variants.stockSku)))
     .orderBy(asc(orderItems.position));
   return rows.map((r) => ({ sku: r.sku!, unit: r.unit!, qty: r.qty }));
+}
+
+/** A customer waits for this answer, so not for long. */
+const ASK_FOR = 3_000;
+
+/**
+ * The lines that ask for more than stock-app has, with the most that can be ordered. Call it outside any transaction.
+ * Nothing is reserved, so accepting the order checks again. Without an answer customers may order, as if nothing were linked.
+ */
+export async function stockLimits(shopId: string, lines: { variantId: string; quantity: number }[]): Promise<Map<string, number>> {
+  const stock = stockFromEnv();
+  if (!stock || lines.length === 0) return new Map();
+  const linked = await withTx((tx) =>
+    tx.select({ id: variants.id, sku: variants.stockSku, unit: variants.stockUnit }).from(variants)
+      .where(and(eq(variants.shopId, shopId), inArray(variants.id, lines.map((l) => l.variantId)), isNotNull(variants.stockSku), isNull(variants.retiredAt))),
+  );
+  if (linked.length === 0) return new Map();
+  let levels: StockLevel[];
+  try {
+    levels = await stock.levels(linked.map((v) => ({ sku: v.sku!, unit: v.unit! })), ASK_FOR);
+  } catch (error) {
+    if (error instanceof UserError) return new Map();
+    throw error;
+  }
+  const quantity = new Map(lines.map((l) => [l.variantId, l.quantity]));
+  return overLimits(linked.flatMap((v, n) => {
+    const { left, size } = levels[n] ?? {};
+    return left === undefined || !size ? [] : [{ variantId: v.id, quantity: quantity.get(v.id)!, item: v.sku!.toLowerCase(), size, left }];
+  }));
 }
 
 /** Saved before stock-app is asked: if the answer is lost, returnDue follows up. */

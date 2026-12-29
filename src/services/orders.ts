@@ -8,7 +8,7 @@ import { UserError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
 import { isOrderToken, orderToken } from "@/lib/order-link";
 import { coverImage } from "./catalog";
-import { givingBack } from "./stock";
+import { givingBack, stockLimits } from "./stock";
 
 export type CartLine = { variantId: string; quantity: number };
 export type QuoteLine = {
@@ -19,6 +19,8 @@ export type QuoteLine = {
   priceSatang: number;
   quantity: number;
   available: boolean;
+  /** Set only when the cart asks for more than there is: the most of this line that can be ordered. */
+  max: number | null;
 };
 /** `missing` are variants a customer can no longer see at all. */
 export type Quote = { lines: QuoteLine[]; missing: string[]; itemsSatang: number };
@@ -56,7 +58,7 @@ function mergeLines(lines: CartLine[]): CartLine[] {
 }
 
 /** The only place prices are read for an order. The browser's prices are never used. */
-async function priceLines(tx: Tx, shopId: string, lines: CartLine[], lock: boolean): Promise<Quote & { items: OrderItem[] }> {
+async function priceLines(tx: Tx, shopId: string, lines: CartLine[], limits: Map<string, number>, lock: boolean): Promise<Quote & { items: OrderItem[] }> {
   const query = tx
     .select({
       variantId: variants.id, productName: products.name, variantName: variants.name, sku: variants.sku,
@@ -75,7 +77,7 @@ async function priceLines(tx: Tx, shopId: string, lines: CartLine[], lock: boole
   });
   return {
     lines: known.map(({ variantId, productName, variantName, image, priceSatang, quantity, available }) => ({
-      variantId, productName, variantName, image, priceSatang, quantity, available,
+      variantId, productName, variantName, image, priceSatang, quantity, available, max: limits.get(variantId) ?? null,
     })),
     missing: lines.map((l) => l.variantId).filter((id) => !found.has(id)),
     itemsSatang: sumItems(known.filter((k) => k.available)),
@@ -85,15 +87,16 @@ async function priceLines(tx: Tx, shopId: string, lines: CartLine[], lock: boole
 
 export async function quote(shopId: string, lines: CartLine[]): Promise<Quote> {
   const merged = mergeLines(lines);
-  const { lines: priced, missing, itemsSatang } = await withTx((tx) => priceLines(tx, shopId, merged, false));
+  const limits = await stockLimits(shopId, merged);
+  const { lines: priced, missing, itemsSatang } = await withTx((tx) => priceLines(tx, shopId, merged, limits, false));
   return { lines: priced, missing, itemsSatang };
 }
 
 /** Either the exact items to write, or the quote the customer has to confirm first. */
-async function confirmedItems(tx: Tx, shopId: string, lines: CartLine[], seen: Seen): Promise<{ items: OrderItem[] } | { changed: Quote }> {
-  const { items, ...current } = await priceLines(tx, shopId, lines, true);
+async function confirmedItems(tx: Tx, shopId: string, lines: CartLine[], limits: Map<string, number>, seen: Seen): Promise<{ items: OrderItem[] } | { changed: Quote }> {
+  const { items, ...current } = await priceLines(tx, shopId, lines, limits, true);
   const seenPrice = new Map(seen.map((s) => [s.variantId, s.priceSatang]));
-  const same = current.missing.length === 0 && current.lines.every((l) => l.available && seenPrice.get(l.variantId) === l.priceSatang);
+  const same = current.missing.length === 0 && current.lines.every((l) => l.available && l.max === null && seenPrice.get(l.variantId) === l.priceSatang);
   return same ? { items } : { changed: current };
 }
 
@@ -159,6 +162,7 @@ export async function placeOrder(
   const done = (o: { id: string; number: string; linkVersion: number }): SubmitResult =>
     ({ status: "ok", orderId: o.id, number: o.number, token: orderToken(o.id, o.linkVersion) });
 
+  const limits = await stockLimits(shopId, lines);
   return withTx(async (tx) => {
     // The second of two simultaneous clicks waits here, then finds the first one's order.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`order-key:${shopId}:${i.idempotencyKey}`}, 0))`);
@@ -167,7 +171,7 @@ export async function placeOrder(
       if (existing.payloadHash !== payloadHash) throw new UserError("KEY_REUSED", "ออเดอร์นี้ส่งไปแล้ว กรุณาเปิดตะกร้าใหม่ถ้าต้องการสั่งเพิ่ม");
       return done(existing);
     }
-    const priced = await confirmedItems(tx, shopId, lines, i.seen);
+    const priced = await confirmedItems(tx, shopId, lines, limits, i.seen);
     if ("changed" in priced) return { status: "changed", quote: priced.changed };
     await countAttempt(tx, shopId, c.ip);
 
@@ -204,10 +208,11 @@ export async function editOrder(
   const lines = mergeLines(i.lines);
   if (lines.length === 0) throw new UserError("BAD_CART", "ออเดอร์ต้องมีสินค้าอย่างน้อยหนึ่งรายการ ถ้าไม่ต้องการแล้วให้กดยกเลิกออเดอร์");
   const recipient = cleanRecipient(i.recipient);
+  const limits = await stockLimits(c.shopId, lines);
   return withTx(async (tx) => {
     const order = await openForCustomer(tx, c.shopId, i);
     if (order.version > MAX_EDITS) throw new UserError("TOO_MANY_EDITS", "แก้ออเดอร์นี้หลายครั้งเกินไปแล้ว กรุณาติดต่อร้าน");
-    const priced = await confirmedItems(tx, c.shopId, lines, i.seen);
+    const priced = await confirmedItems(tx, c.shopId, lines, limits, i.seen);
     if ("changed" in priced) return { status: "changed", quote: priced.changed };
 
     const mine = and(eq(orderItems.shopId, c.shopId), eq(orderItems.orderId, order.id));

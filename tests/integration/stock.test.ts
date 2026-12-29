@@ -6,7 +6,7 @@ import { withTx } from "@/db/client";
 import { orders, variants } from "@/db/schema";
 import { getStaffProduct, saveProduct, setInStock } from "@/services/catalog";
 import { cancelOrder, confirmOrder, getOrder, listOrders, shipOrder } from "@/services/order-admin";
-import { cancelByCustomer, editOrder, placeOrder } from "@/services/orders";
+import { cancelByCustomer, editOrder, placeOrder, quote } from "@/services/orders";
 import { checkStockLinks, resolveStuck, returnDue, syncStock } from "@/services/stock";
 import { FAKE_STOCK, fakeStock } from "../fake-stock";
 import { resetDb, seedProduct, seedShop } from "./helpers";
@@ -25,7 +25,7 @@ beforeEach(async () => {
   ] }));
   await link(ids[0]!, "SKU-A", "ขวด");
   await link(ids[1]!, "SKU-A", "ลัง");
-  stock = await fakeStock({ "SKU-A/ขวด": 10, "SKU-A/ลัง": 0 });
+  stock = await fakeStock({ "SKU-A": 10 }, { "SKU-A/ขวด": 1, "SKU-A/ลัง": 12 });
 });
 afterEach(async () => {
   await stock.stop();
@@ -51,22 +51,24 @@ test("รับเรื่องตัดสต๊อกตามที่จ�
   const o = await place(3);
   await confirm(o.id);
   expect(stock.calls.at(-1)).toEqual({ path: "/api/shop/issue", body: { ref: o.id, seq: 1, number: o.number, lines: [{ sku: "SKU-A", unit: "ขวด", qty: 3 }] } });
-  expect(stock.have["SKU-A/ขวด"]).toBe(7);
+  expect(stock.have["SKU-A"]).toBe(7);
   const order = (await getOrder(staff.shopId, o.id))!;
   expect(order).toMatchObject({ status: "confirmed", stockState: "taken" });
   expect(order.events.at(-1)!.detail).toMatchObject({ stockDoc: "IS26-00001" });
   await shipOrder(staff, { id: o.id, version: 2 });
   await returnDue(later(60));
-  expect(stock.have["SKU-A/ขวด"]).toBe(7);
+  expect(stock.have["SKU-A"]).toBe(7);
 });
 
 test("ของไม่พอรับเรื่องไม่ได้ ออเดอร์ยังรออยู่และลูกค้ายังแก้ได้", async () => {
+  stock.have["SKU-A"] = 11;
   const o = await place(11);
+  stock.have["SKU-A"] = 10; // someone else took one before the shop accepted
   await expect(confirm(o.id)).rejects.toMatchObject({ name: "UserError", message: expect.stringContaining("ของไม่พอ: SKU-A") });
   expect(await row(o.id)).toMatchObject({ status: "new", version: 1 });
   await editOrder({ shopId: staff.shopId }, { orderId: o.id, token: o.token, version: 1, ...cart(10), recipient });
   await confirm(o.id, 2);
-  expect(stock.have["SKU-A/ขวด"]).toBe(0);
+  expect(stock.have["SKU-A"]).toBe(0);
 });
 
 test("ไม่มีสินค้าที่จับคู่ ไม่เรียก stock เลย แม้ stock ปิดอยู่", async () => {
@@ -86,7 +88,7 @@ test("stock ปิดอยู่: สั่งได้ รับเรื่�
   expect((await row(o.id)).status).toBe("new");
   await stock.start();
   await confirm(o.id);
-  expect(stock.have["SKU-A/ขวด"]).toBe(8);
+  expect(stock.have["SKU-A"]).toBe(8);
 });
 
 test("จับคู่ไว้แต่ไม่ได้ตั้งค่าเชื่อม รับเรื่องไม่ได้", async () => {
@@ -101,7 +103,7 @@ test("ยกเลิกหลังรับเรื่องคืนขอ�
   await cancel(o.id, 2);
   await returnDue();
   await returnDue(later(60));
-  expect(stock.have["SKU-A/ขวด"]).toBe(10);
+  expect(stock.have["SKU-A"]).toBe(10);
   expect(await row(o.id)).toMatchObject({ stockState: "returned", stockError: null });
   expect(stock.calls.filter((c) => c.path === "/api/shop/return")).toHaveLength(1);
   expect(stock.calls.at(-1)!.body).toMatchObject({ ref: o.id, final: true });
@@ -116,7 +118,7 @@ test("ยกเลิกตอน stock ปิด: ยกเลิกสำเ�
   expect(await row(o.id)).toMatchObject({ status: "cancelled", stockState: "returning", stockError: expect.any(String) });
   await stock.start();
   await returnDue(later(2));
-  expect(stock.have["SKU-A/ขวด"]).toBe(10);
+  expect(stock.have["SKU-A"]).toBe(10);
 });
 
 test("คำตอบหายหลังตัดไปแล้ว: กดซ้ำไม่ตัดซ้ำ", async () => {
@@ -124,9 +126,9 @@ test("คำตอบหายหลังตัดไปแล้ว: กดซ
   stock.flags.loseAnswers = true;
   await expect(confirm(o.id)).rejects.toMatchObject({ code: "STOCK_DOWN" });
   stock.flags.loseAnswers = false;
-  expect(stock.have["SKU-A/ขวด"]).toBe(6);
+  expect(stock.have["SKU-A"]).toBe(6);
   await confirm(o.id);
-  expect(stock.have["SKU-A/ขวด"]).toBe(6);
+  expect(stock.have["SKU-A"]).toBe(6);
 });
 
 test("คำตอบหายแล้วลูกค้ายกเลิก หรือร้านไม่กดต่อ: ของกลับมาครบ", async () => {
@@ -136,12 +138,12 @@ test("คำตอบหายแล้วลูกค้ายกเลิก �
   stock.flags.loseAnswers = false;
   await cancelByCustomer({ shopId: staff.shopId }, { orderId: a.id, token: a.token, version: 1 });
   await returnDue();
-  expect(stock.have["SKU-A/ขวด"]).toBe(7);
+  expect(stock.have["SKU-A"]).toBe(7);
   await returnDue(later(3));
-  expect(stock.have["SKU-A/ขวด"]).toBe(10);
+  expect(stock.have["SKU-A"]).toBe(10);
   expect(await row(b.id)).toMatchObject({ status: "new", stockState: null });
   await confirm(b.id);
-  expect(stock.have["SKU-A/ขวด"]).toBe(7);
+  expect(stock.have["SKU-A"]).toBe(7);
 });
 
 test("ระหว่างรอคืนของจากครั้งก่อน กดรับเรื่องไม่ได้", async () => {
@@ -154,21 +156,23 @@ test("กดรับเรื่องสองจอพร้อมกัน�
   const o = await place(4);
   const both = await Promise.allSettled([confirm(o.id), confirm(o.id)]);
   expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
-  expect([stock.have["SKU-A/ขวด"], (await row(o.id)).stockState]).toEqual([6, "taken"]);
+  expect([stock.have["SKU-A"], (await row(o.id)).stockState]).toEqual([6, "taken"]);
 });
 
 test("มีของ/ของหมดตาม stock เฉพาะที่จับคู่ และแก้เองไม่ได้", async () => {
   await setInStock(staff.shopId, ids[2]!, false);
   await syncStock();
   expect(await inStock()).toEqual([true, false, false]);
-  stock.have["SKU-A/ลัง"] = 1;
-  stock.have["SKU-A/ขวด"] = 0;
+  stock.have["SKU-A"] = 12;
   await syncStock();
-  expect(await inStock()).toEqual([false, true, false]);
+  expect(await inStock()).toEqual([true, true, false]);
+  stock.have["SKU-A"] = 0;
+  await syncStock();
+  expect(await inStock()).toEqual([false, false, false]);
   await expect(setInStock(staff.shopId, ids[0]!, true)).rejects.toMatchObject({ code: "FOLLOWS_STOCK" });
   await stock.stop();
   await syncStock();
-  expect(await inStock()).toEqual([false, true, false]);
+  expect(await inStock()).toEqual([false, false, false]);
   await stock.start();
 });
 
@@ -212,7 +216,7 @@ test("stock ไม่ยอมให้คืนเพราะนับไป�
   stock.flags.refuseReturns = false;
   await resolveStuck(staff, { id: b, how: "retry" });
   await returnDue();
-  expect([(await row(b)).stockState, stock.have["SKU-A/ขวด"]]).toEqual(["returned", 8]);
+  expect([(await row(b)).stockState, stock.have["SKU-A"]]).toEqual(["returned", 8]);
 });
 
 test("รับเรื่องไม่สำเร็จแล้วเลิกจับคู่: คืนของเก่าก่อน แล้วรับเรื่องได้", async () => {
@@ -223,7 +227,7 @@ test("รับเรื่องไม่สำเร็จแล้วเล�
   await link(ids[0]!, null, null);
   await confirm(o.id);
   expect(await row(o.id)).toMatchObject({ status: "confirmed", stockState: null });
-  expect(stock.have["SKU-A/ขวด"]).toBe(10);
+  expect(stock.have["SKU-A"]).toBe(10);
 });
 
 test("คู่ที่บันทึกไว้แล้วมีปัญหา ยังแก้ราคาได้", async () => {
@@ -240,4 +244,49 @@ test("กุญแจผิดบอกเหตุผล และไม่ห�
   const error = await confirm(o.id).catch((e: Error) => e);
   expect(error).toMatchObject({ code: "BAD_KEY" });
   expect(String(error)).not.toContain("wrong-secret");
+});
+
+const two = (bottles: number, boxes: number) => ({
+  lines: [{ variantId: ids[0]!, quantity: bottles }, { variantId: ids[1]!, quantity: boxes }],
+  seen: [ids[0]!, ids[1]!].map((variantId) => ({ variantId, priceSatang: 5000 })),
+});
+const order = (over: object, idempotencyKey: string = randomUUID()) => placeOrder({ shopId: staff.shopId, ip: null }, { ...cart(1), recipient, idempotencyKey, ...over });
+
+test("ลูกค้าสั่งเกินที่มี: ไม่เกิดออเดอร์ และบอกจำนวนที่สั่งได้", async () => {
+  expect(await order(cart(11))).toMatchObject({ status: "changed", quote: { lines: [{ max: 10, available: true }] } });
+  expect((await listOrders(staff.shopId, {})).orders).toEqual([]);
+  expect((await quote(staff.shopId, cart(10).lines)).lines[0]!.max).toBeNull();
+  expect((await order(cart(10))).status).toBe("ok");
+});
+
+test("ขวดกับลังนับรวมกันตอนสั่ง", async () => {
+  stock.have["SKU-A"] = 18;
+  await syncStock();
+  expect(await order(two(10, 1))).toMatchObject({ status: "changed", quote: { lines: [{ max: 6 }, { max: 0 }] } });
+  expect((await order(two(6, 1))).status).toBe("ok");
+});
+
+test("ลูกค้าแก้ออเดอร์เกินที่มีไม่ได้ ของเดิมยังอยู่", async () => {
+  const o = await place(2);
+  const edit = (quantity: number) => editOrder({ shopId: staff.shopId }, { orderId: o.id, token: o.token, version: 1, ...cart(quantity), recipient });
+  expect(await edit(11)).toMatchObject({ status: "changed", quote: { lines: [{ max: 10 }] } });
+  expect((await getOrder(staff.shopId, o.id))!.items[0]!.quantity).toBe(2);
+  expect((await edit(10)).status).toBe("ok");
+});
+
+test("ส่งซ้ำหลังร้านรับเรื่องจนของหมด ได้ออเดอร์เดิม ไม่ใช่ของไม่พอ", async () => {
+  const key = randomUUID();
+  const first = await order(cart(10), key);
+  if (first.status !== "ok") throw new Error("not placed");
+  await confirm(first.orderId);
+  expect(await order(cart(10), key)).toMatchObject({ status: "ok", orderId: first.orderId });
+});
+
+test("stock ปิด กุญแจผิด หรือสินค้าไม่จับคู่: ลูกค้าสั่งได้ไม่ติดจำนวน", async () => {
+  expect((await order(cart(50, ids[2]))).status).toBe("ok");
+  process.env.STOCK_KEY = "wrong";
+  expect((await order(cart(50))).status).toBe("ok");
+  await stock.stop();
+  expect((await order(cart(50))).status).toBe("ok");
+  await stock.start();
 });

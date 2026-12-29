@@ -218,7 +218,7 @@ test("กด login ก่อน JavaScript โหลด: รหัสผ่า�
 });
 
 test("จับคู่กับ stock-app: ของไม่พอรับเรื่องไม่ได้ พอแล้วตัด ยกเลิกแล้วคืน", async ({ page }) => {
-  const stock = await fakeStock({ "SOY/ขวด": 1 });
+  const stock = await fakeStock({ SOY: 3 }, { "SOY/ขวด": 1 });
   try {
     const { productId, variantIds } = await seedProduct(shopId, { name: "ซีอิ๊ว", variants: [{ name: "ขวด", sku: "S1", priceSatang: 5000 }] });
     await signIn(page);
@@ -235,19 +235,20 @@ test("จับคู่กับ stock-app: ของไม่พอรับ�
     await expect(page.getByRole("switch")).toHaveCount(0);
 
     const o = await orderFor(shopId, variantIds[0]!, 5000, 3);
+    stock.have.SOY = 1;
     await page.goto(`/admin/orders/${o.orderId}`);
     await page.getByLabel("ค่าส่ง (บาท)").fill("0");
     await page.getByRole("button", { name: /^รับเรื่อง/ }).click();
     await expect(page.getByText("ของไม่พอ: SOY")).toBeVisible();
-    stock.have["SOY/ขวด"] = 3;
+    stock.have.SOY = 3;
     await page.getByRole("button", { name: /^รับเรื่อง/ }).click();
     await expect(page.getByText("ตัดสต๊อกแล้ว")).toBeVisible();
-    expect(stock.have["SOY/ขวด"]).toBe(0);
+    expect(stock.have.SOY).toBe(0);
     await page.getByRole("button", { name: "ยกเลิกออเดอร์" }).click();
     await page.getByLabel("เหตุผลที่ยกเลิก").fill("ลองระบบ");
     await page.getByRole("button", { name: "ยืนยันยกเลิก" }).click();
     await expect(page.getByText("คืนสต๊อกแล้ว")).toBeVisible();
-    expect(stock.have["SOY/ขวด"]).toBe(3);
+    expect(stock.have.SOY).toBe(3);
   } finally {
     await stock.stop();
   }

@@ -3,22 +3,25 @@ import { createServer } from "node:http";
 export const FAKE_STOCK = { STOCK_URL: "http://127.0.0.1:3411", STOCK_KEY: "fake-key" };
 type Line = { sku: string; unit: string; qty: number };
 
-/** Speaks the contract in stock-app's shop-link design over real HTTP. Amounts are per "sku/unit"; anything else is unknown. */
-export async function fakeStock(have: Record<string, number>) {
+/**
+ * Speaks the contract in stock-app's shop-link design over real HTTP. `have` is per SKU in the base unit, and `sizes` says how
+ * many of those each "sku/unit" holds; a pair that is not there is unknown.
+ */
+export async function fakeStock(have: Record<string, number>, sizes: Record<string, number>) {
   const taken = new Map<string, Line[]>();
   const closed = new Set<string>();
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   /** Answer 500 after doing the work, as when the connection drops on the way back. */
   const flags = { loseAnswers: false, refuseReturns: false };
   const lastSeq = new Map<string, number>();
-  const move = (lines: Line[], sign: 1 | -1) => lines.forEach((l) => { have[`${l.sku}/${l.unit}`]! += sign * l.qty; });
+  const move = (lines: Line[], sign: 1 | -1) => lines.forEach((l) => { have[l.sku]! += sign * l.qty * sizes[`${l.sku}/${l.unit}`]!; });
 
   function handle(path: string, body: Record<string, unknown>): [number, unknown] {
     const ref = body.ref as string;
     if (path === "/api/shop/stock") {
       return [200, { items: (body.items as Line[]).map(({ sku, unit }) => {
-        const available = have[`${sku}/${unit}`];
-        return available === undefined ? { sku, unit, error: `ไม่พบ SKU ${sku} ในระบบสต๊อก` } : { sku, unit, name: sku, available };
+        const [left, size] = [have[sku]!, sizes[`${sku}/${unit}`]];
+        return size === undefined ? { sku, unit, error: `ไม่พบ SKU ${sku} ในระบบสต๊อก` } : { sku, unit, name: sku, available: Math.floor(left / size), left, size };
       }) }];
     }
     const seq = body.seq as number;
@@ -35,10 +38,12 @@ export async function fakeStock(have: Record<string, number>) {
     if (closed.has(ref)) return [409, { code: "CLOSED", message: "ออเดอร์นี้ยกเลิกไปแล้ว ตัดสต๊อกไม่ได้" }];
     const lines = body.lines as Line[];
     move(mine, 1);
-    const short = lines.filter((l) => !((have[`${l.sku}/${l.unit}`] ?? 0) >= l.qty));
+    const need = new Map<string, number>();
+    for (const l of lines) need.set(l.sku, (need.get(l.sku) ?? 0) + l.qty * sizes[`${l.sku}/${l.unit}`]!);
+    const short = [...need].filter(([sku, n]) => n > have[sku]!).map(([sku]) => sku);
     if (short.length > 0) {
       move(mine, -1);
-      return [409, { code: "INSUFFICIENT", message: `ของไม่พอ: ${short.map((l) => l.sku).join(" · ")}` }];
+      return [409, { code: "INSUFFICIENT", message: `ของไม่พอ: ${short.join(" · ")}` }];
     }
     move(lines, -1);
     taken.set(ref, lines);

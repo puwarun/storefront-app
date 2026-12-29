@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { confirmOrder, listOrders } from "@/services/order-admin";
+import { fakeStock } from "../fake-stock";
 import { addFromCard, cartCount, fillRecipient, orderFor, patchVariant, putInCategory, resetDb, seedProduct, seedShop } from "./helpers";
 
 let shopId: string;
@@ -224,4 +225,43 @@ test("ตรวจราคาใหม่ไม่ได้ระหว่า�
   await page.getByRole("button", { name: "ลองอีกครั้ง" }).click();
   await expect(page.getByTestId("total")).toHaveText("฿235");
   await expect(page.getByLabel("ชื่อผู้รับ")).toHaveValue(/สมใจ/);
+});
+
+test("สั่งเกินที่ stock มี: ตะกร้าให้ลดก่อน หน้าสั่งซื้อและหน้าแก้ออเดอร์ก็เช็ก", async ({ page }) => {
+  const stock = await fakeStock({ FISH: 2 }, { "FISH/ขวด": 1 });
+  try {
+    await patchVariant(fish, { stockSku: "FISH", stockUnit: "ขวด" });
+    await page.goto("/");
+    for (let i = 0; i < 3; i++) await addFromCard(page, "น้ำปลา");
+    await page.goto("/cart");
+    await expect(page.getByText("สั่งได้ไม่เกิน 2")).toBeVisible();
+    await expect(page.getByRole("link", { name: "กรอกข้อมูลจัดส่ง" })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    await page.getByRole("button", { name: "ลด น้ำปลา เหลือ 2" }).click();
+    await page.getByRole("link", { name: "กรอกข้อมูลจัดส่ง" }).click();
+    await fillRecipient(page);
+    await expect(page.getByTestId("total")).toHaveText("฿70");
+
+    stock.have.FISH = 1;
+    await page.getByRole("button", { name: /ส่งออเดอร์/ }).click();
+    const notice = page.getByRole("alert").filter({ hasText: "ของเหลือไม่พอ" });
+    await expect(notice).toContainText("น้ำปลา (ขวด) สั่งได้ไม่เกิน 1");
+    await expect(page.getByLabel("ชื่อผู้รับ")).toHaveValue("สมใจ ใจดี");
+    await expect(page.getByRole("button", { name: /ส่งออเดอร์/ })).toBeDisabled();
+    await notice.getByRole("link", { name: "กลับไปปรับจำนวน" }).click();
+    await page.getByRole("button", { name: "ลด น้ำปลา เหลือ 1" }).click();
+    await page.getByRole("link", { name: "กรอกข้อมูลจัดส่ง" }).click();
+    await fillRecipient(page);
+    await page.getByRole("button", { name: /ส่งออเดอร์/ }).click();
+    await expect(page).toHaveURL(/\/o\//);
+
+    await page.getByRole("button", { name: "แก้ออเดอร์" }).click();
+    await page.getByRole("button", { name: "เพิ่มจำนวน น้ำปลา" }).click();
+    await expect(page.getByText("สั่งได้ไม่เกิน 1")).toBeVisible();
+    await expect(page.getByRole("button", { name: "บันทึกการแก้ไข" })).toBeDisabled();
+    await page.getByRole("button", { name: "ลด น้ำปลา เหลือ 1" }).click();
+    await expect(page.getByRole("button", { name: "บันทึกการแก้ไข" })).toBeEnabled();
+  } finally {
+    await stock.stop();
+  }
 });

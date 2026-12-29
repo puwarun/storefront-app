@@ -22,5 +22,11 @@ export function QuoteChanges({ before, now }: { before: Quote; now: Quote }) {
   );
 }
 
+/** Whether there is anything for QuoteChanges to tell. A shortage is shown on its own line instead. */
+export const hasChanges = (before: Quote, now: Quote): boolean => {
+  const old = new Map(before.lines.map((l) => [l.variantId, l.priceSatang]));
+  return now.missing.length > 0 || now.lines.some((l) => !l.available || old.get(l.variantId) !== l.priceSatang);
+};
+
 /** The quote that is left after dropping what can no longer be ordered. */
 export const orderable = (q: Quote): Quote => ({ ...q, missing: [], lines: q.lines.filter((l) => l.available) });
