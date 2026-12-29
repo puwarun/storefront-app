@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { confirmOrder, listOrders } from "@/services/order-admin";
-import { addFromCard, cartCount, fillRecipient, orderFor, patchVariant, resetDb, seedProduct, seedShop } from "./helpers";
+import { addFromCard, cartCount, fillRecipient, orderFor, patchVariant, putInCategory, resetDb, seedProduct, seedShop } from "./helpers";
 
 let shopId: string;
 let staffId: string;
@@ -68,6 +68,23 @@ test("ของหมดยังแสดงแต่ใส่ตะกร้�
   await page.getByLabel("ค้นหาสินค้า").press("Enter");
   await expect(page.getByRole("link", { name: "น้ำปลา", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "ข้าวหอม", exact: true })).toBeVisible();
+});
+
+test("หน้าแรกแบ่งชั้นตามหมวด หมวดที่ของเยอะกดดูทั้งหมดได้ และของไม่มีหมวดยังหาเจอ", async ({ page }) => {
+  const ids = [];
+  for (let i = 1; i <= 9; i++) ids.push((await seedProduct(shopId, { name: `ขนม ${i}` })).productId);
+  await putInCategory(shopId, "ขนม", ids);
+  await page.goto("/");
+  const snacks = page.getByRole("region", { name: "ขนม" });
+  await expect(snacks.getByRole("listitem")).toHaveCount(8);
+  const others = page.getByRole("region", { name: "อื่นๆ" });
+  await expect(others.getByRole("link", { name: "น้ำปลา", exact: true })).toBeVisible();
+  await expect(others.getByRole("link", { name: /ดูทั้งหมด/ })).toHaveCount(0);
+  await snacks.getByRole("link", { name: "ดูทั้งหมด ขนม" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "ขนม" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(9);
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(wide).toBe(false);
 });
 
 test("แบบในตะกร้าถูกเลิกขาย: หน้าตะกร้าบอกชื่อ/จำนวนที่เอาออกและสั่งต่อได้", async ({ page }) => {

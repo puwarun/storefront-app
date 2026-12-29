@@ -147,3 +147,16 @@ test("เรียงหมวดตามลำดับ และลบหม�
   expect(await getStaffProduct(shopId, id)).toMatchObject({ categoryId: null });
   expect(await slugOf(id)).toMatch(/^[a-z0-9-]+$/);
 });
+
+test("กรองเฉพาะสินค้าไม่มีหมวด และจำกัดจำนวนได้", async () => {
+  await saveCategories(shopId, [{ name: "เครื่องปรุง" }]);
+  const [category] = await listCategories(shopId);
+  await setProductStatus(shopId, await saveProduct(shopId, input({ categoryId: category!.id })), "published");
+  for (const name of ["ก", "ข", "ค"]) await seedProduct(shopId, { name });
+  const loose = await listCards(shopId, { categoryId: null, limit: 2 });
+  expect(loose.cards).toHaveLength(2);
+  expect(loose.hasMore).toBe(true);
+  const all = await listCards(shopId, { categoryId: null });
+  expect(all.cards.map((c) => c.name).sort()).toEqual(["ก", "ข", "ค"]);
+  expect(all.hasMore).toBe(false);
+});

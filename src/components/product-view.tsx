@@ -23,12 +23,12 @@ export function ProductView({ product, preview }: { product: PublicProduct; prev
   return (
     <article className="grid gap-8 md:grid-cols-2">
       <div>
-        <Photo file={images[shown]?.file ?? null} alt={name} eager className="aspect-square w-full rounded-sm" />
+        <Photo file={images[shown]?.file ?? null} alt={name} eager className="lifted aspect-square w-full rounded-2xl" />
         {images.length > 1 && (
           <div className="mt-3 flex flex-wrap gap-2">
             {images.map((image, i) => (
               <button key={image.file} type="button" aria-label={`ดูรูปที่ ${i + 1}`} aria-pressed={i === shown} onClick={() => setShown(i)}
-                className="border-2 border-transparent aria-pressed:border-ink">
+                className="raised overflow-hidden rounded-lg border-2 border-transparent aria-pressed:border-ink">
                 <Photo file={image.file} alt="" small className="size-16" />
               </button>
             ))}
@@ -39,14 +39,14 @@ export function ProductView({ product, preview }: { product: PublicProduct; prev
       <div className="grid content-start gap-5">
         <h1 className="break-words text-3xl font-bold">{name}</h1>
         <p className="text-2xl">
-          <span className={`price-tag ${soldOut ? "price-tag-out" : ""}`}>{ranged && "เริ่มต้น "}{formatBaht(chosen?.priceSatang ?? from)}</span>
+          <span className={`ticket ${soldOut ? "ticket-out" : ""}`}>{ranged && "เริ่มต้น "}{formatBaht(chosen?.priceSatang ?? from)}</span>
         </p>
         {variants.length > 1 && (
           <fieldset>
             <legend className="mb-2 font-semibold">เลือกแบบ</legend>
             <div className="grid gap-2">
               {variants.map((v) => (
-                <label key={v.id} className="flex min-h-12 items-center gap-3 rounded-md border border-[#7d8ca5] px-3 has-checked:border-ink has-checked:bg-tile has-checked:ring-1 has-checked:ring-ink has-disabled:text-soft">
+                <label key={v.id} className="flex min-h-12 items-center gap-3 rounded-lg border border-[#7d8ca5] bg-white px-3 has-checked:border-ink has-checked:shadow-[0_4px_14px_rgb(22_48_92/0.14)] has-checked:ring-1 has-checked:ring-ink has-disabled:text-soft">
                   <input type="radio" name="variant" className="size-5 accent-ink" disabled={!v.inStock} checked={v.id === variantId} onChange={() => setVariantId(v.id)} />
                   <span className="min-w-0 flex-1 break-words">{v.name}</span>
                   <span className="font-semibold tabular-nums">{formatBaht(v.priceSatang)}</span>

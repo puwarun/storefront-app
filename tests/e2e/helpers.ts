@@ -1,14 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { withTx } from "@/db/client";
-import { variants } from "@/db/schema";
+import { products, variants } from "@/db/schema";
+import { listCategories, saveCategories } from "@/services/catalog";
 import { placeOrder } from "@/services/orders";
 
 export { resetDb, seedProduct, seedShop } from "../integration/helpers";
 
 export const patchVariant = (id: string, set: Partial<typeof variants.$inferInsert>) =>
   withTx((tx) => tx.update(variants).set(set).where(eq(variants.id, id)));
+
+/** Makes a category and puts these products in it. */
+export async function putInCategory(shopId: string, name: string, productIds: string[]) {
+  await saveCategories(shopId, [...(await listCategories(shopId)), { name }]);
+  const categoryId = (await listCategories(shopId)).find((c) => c.name === name)!.id;
+  await withTx((tx) => tx.update(products).set({ categoryId }).where(inArray(products.id, productIds)));
+}
 
 export const recipient = { name: "สมใจ ใจดี", phone: "081-234-5678", address: "1 ถนนสุข กรุงเทพ 10200" };
 

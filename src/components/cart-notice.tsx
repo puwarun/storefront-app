@@ -31,7 +31,7 @@ export function CartNotice() {
   return (
     <div role="status" className="pointer-events-none fixed inset-x-0 bottom-4 z-20 flex justify-center px-4">
       {notice && (
-        <p key={notice.id} className="rise pointer-events-auto flex max-w-md items-center gap-4 rounded-md bg-ink px-4 py-3 text-white">
+        <p key={notice.id} className="rise pointer-events-auto flex max-w-md items-center gap-4 rounded-xl bg-ink px-4 py-3 text-white shadow-[0_12px_32px_rgb(22_48_92/0.35)]">
           <span className="line-clamp-2">ใส่ตะกร้าแล้ว: {notice.name}</span>
           <Link href="/cart" className="shrink-0 font-semibold text-tag underline underline-offset-4">ดูตะกร้า</Link>
         </p>

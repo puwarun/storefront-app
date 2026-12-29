@@ -53,9 +53,11 @@ const matches = (tx: Tx, q: string) =>
 
 export async function listCards(
   shopId: string,
-  f: { q?: string; categoryId?: string; page?: number },
+  /** `categoryId: null` means products without a category. */
+  f: { q?: string; categoryId?: string | null; page?: number; limit?: number },
 ): Promise<{ cards: PublicCard[]; hasMore: boolean }> {
   const q = f.q?.trim();
+  const size = f.limit ?? PAGE_SIZE;
   return withTx(async (tx) => {
     const rows = await tx
       .select({
@@ -72,15 +74,15 @@ export async function listCards(
         and(
           eq(products.shopId, shopId),
           eq(products.status, "published"),
-          f.categoryId ? eq(products.categoryId, f.categoryId) : undefined,
+          f.categoryId === null ? isNull(products.categoryId) : f.categoryId ? eq(products.categoryId, f.categoryId) : undefined,
           q ? matches(tx, q) : undefined,
         ),
       )
       .groupBy(products.id)
       .orderBy(desc(products.createdAt), asc(products.id))
-      .limit(PAGE_SIZE + 1)
-      .offset(((f.page ?? 1) - 1) * PAGE_SIZE);
-    return { cards: rows.slice(0, PAGE_SIZE), hasMore: rows.length > PAGE_SIZE };
+      .limit(size + 1)
+      .offset(((f.page ?? 1) - 1) * size);
+    return { cards: rows.slice(0, size), hasMore: rows.length > size };
   });
 }
 
